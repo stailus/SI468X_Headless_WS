@@ -11,7 +11,7 @@ The Si4686 DAB Webserver can be used with the SI468X-Headless
 
 - Node.js 18+
 - FFmpeg installed and available in PATH
-- SI468X-Headlss
+- SI468X-Headless
 - Windows: sound card accessible via DirectShow (dshow)
 - Linux/RPi: sound card accessible via ALSA (`plughw:...`)
 
