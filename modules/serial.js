@@ -1,0 +1,881 @@
+const { SerialPort } = require('serialport')
+const { ReadlineParser } = require('@serialport/parser-readline')
+const fs = require('fs')
+const config = require('../config.json')
+const { state, DAB_CHANNELS, AUDIO_MODES, getScanResultsCompact, saveScanResults } = require('./state')
+
+// Restaureaza ultimul FM bandscan la pornire
+try {
+  const bs = JSON.parse(require('fs').readFileSync('./fm-bandscan.json', 'utf8'))
+  if (bs && Array.isArray(bs.rssi)) state.fmBandscan = bs
+} catch (e) {}
+
+// Actualizeaza dinamic punctul din bandscan pentru frecventa curenta
+// (RSSI live de la $S inlocuieste valoarea din scan; salvare cu debounce)
+let _bsSaveTimer = null
+function updateBandscanPoint(rssi) {
+  const bs = state.fmBandscan
+  if (!bs || !Array.isArray(bs.rssi) || !state.fmFreq || !isFinite(rssi)) return
+  if (state.fmSeeking) return // in timpul seek-ului $S vine de pe frecvente in tranzit
+  if (Date.now() - (state.fmFreqTs || 0) < 1500) return // gratie dupa tune — semnal inca nestabilizat
+  const idx = (state.fmFreq - bs.start) / bs.step
+  if (!Number.isInteger(idx) || idx < 0 || idx >= bs.rssi.length) return
+  const val = Math.round(rssi)
+  if (bs.rssi[idx] === val) return
+  bs.rssi[idx] = val
+  broadcast({ type: 'fmBandscanPoint', idx, rssi: val })
+  clearTimeout(_bsSaveTimer)
+  _bsSaveTimer = setTimeout(() => {
+    try { require('fs').writeFileSync('./fm-bandscan.json', JSON.stringify(state.fmBandscan)) } catch (e) {}
+  }, 2000)
+}
+const { broadcast, setSerialPort: setWsPort, onServicesListReady, broadcastRdsRaw } = require('./websocket')
+const { setSerialPort: setScannerPort } = require('./scanner')
+const { info, warn, error } = require('./logger')
+const { initRds, rdsParseString, rdsClear } = require('./rds')
+const { getLastState, saveLastState } = require('./laststate')
+
+const SERIAL_LOG_TO_FILE = true
+const SERIAL_LOG_TO_FILE_SLIDESHOW = false
+const EPG_SAVE_RAW = false
+const SAVE_SLIDESHOW_IMAGES = false
+const logStream = SERIAL_LOG_TO_FILE ? fs.createWriteStream('./serial.log', { flags: 'a' }) : null
+
+// Helper de logare in serial.log, apelabil si din alte module (ex. websocket
+// pentru a marca momentul comenzii TUNE trimise). Util la diagnostic phantom mux.
+function logSerial(msg) {
+  if (!logStream) return
+  try { logStream.write(`${new Date().toISOString()} ${msg}\n`) } catch (e) {}
+}
+
+// Salveaza o imagine slideshow (base64) pe disc daca SAVE_SLIDESHOW_IMAGES=true.
+// mime: 'image/jpeg' sau 'image/png' -> extensia fisierului.
+let _lastSavedSlideHash = null
+function saveSlideshowImage(base64, mime) {
+  if (!SAVE_SLIDESHOW_IMAGES || !base64) return
+  // dedup: postul retrimite aceeasi imagine des; salvam doar daca s-a schimbat
+  const hash = base64.length + ':' + base64.slice(0, 32) + base64.slice(-32)
+  if (hash === _lastSavedSlideHash) return
+  _lastSavedSlideHash = hash
+  try {
+    const fsImg = require('fs')
+    const pathImg = require('path')
+    const dir = pathImg.resolve('./data/slideshow')
+    fsImg.mkdirSync(dir, { recursive: true })
+    const ext = (mime === 'image/png') ? 'png' : 'jpg'
+    const eidTag = (state.ensemble || 'unknown').toLowerCase()
+    const svcTag = (state.service || 'svc').toString().replace(/[^\w.-]/g, '')
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const fname = `slide_${eidTag}_${svcTag}_${stamp}.${ext}`
+    fsImg.writeFileSync(pathImg.join(dir, fname), Buffer.from(base64, 'base64'))
+    info(`Slideshow image saved: ${fname}`)
+  } catch (e) {
+    warn(`Slideshow save error: ${e.message}`)
+  }
+}
+
+let port = null
+let serviceRestored = false
+let epgGrabbing = false
+let _awaitingTune = false   // true intre >>> TUNE=X si *TUNE=X — ignora $L= in aceasta fereastra
+let epgGrabFile = null
+let epgGrabStream = null
+let epgBufChunks = []
+let slideshowChunks = []
+let collectingBase64 = false
+let epgPktCount = 0;
+let epgStartTime = 0;
+
+function getServiceType(id) {
+  const svc = state.servicesList.find(s => s.id === String(id))
+  return svc ? svc.type : null
+}
+
+function resetMuxState() {
+  state.ensemble     = null
+  state.ensembleName = null
+  state.servicesList = []
+  state.serviceInfo  = {}
+  state.serviceType  = null
+  state.service      = null
+  state.dynamicLabel = null
+  state.dlPlus       = null
+  state.dlPlusAcc    = {}
+  state.dlPlusToggle = null
+  state.dlPlusItemsVisible = true
+  state.slideshow    = null
+  slideshowChunks    = []
+  collectingBase64   = false
+  state._cachedServicesList = null
+  broadcast({ type: 'muxReset' })
+  broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
+}
+
+function resetFmState() {
+  state.fmPI  = null
+  state.fmPS  = null
+  state.fmRT  = null
+  state.fmAF  = null
+  rdsClear()
+}
+
+function initSerial() {
+  if (!config.serial.port) {
+    warn('Serial port not configured, skipping. Use /setup to configure.')
+    return null
+  }
+  port = new SerialPort({
+    path: config.serial.port,
+    baudRate: config.serial.baudRate
+  })
+
+  setScannerPort(port)
+  setWsPort(port)
+  initRds()
+
+  const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }))
+
+  port.on('open', () => {
+    info(`Port Serial ${port.path} opened`)
+    port.write('ENABLE=0\n')
+    setTimeout(() => {
+      port.write('ENABLE=1\n')
+      state.enabled = true
+      info('SI468X Receiver enabled')
+
+      // Pornire din lastState
+      const ls = getLastState()
+      // Determinare mod valid la boot, robust la config gresit/corupt.
+      // Reguli: respecta lastState daca modul lui e activat; altfel cade pe
+      // celalalt mod activ. Daca ambele sunt dezactivate (config editat gresit),
+      // forteaza DAB ca fallback sigur si avertizeaza.
+      const dabOn = config.dab?.enabled !== false
+      const fmOn  = config.fm?.enabled !== false
+      let bootMode = ls.mode === 'fm' ? 'fm' : 'dab'
+
+      if (!dabOn && !fmOn) {
+        warn('Both DAB and FM are disabled in config — forcing DAB as fallback')
+        bootMode = 'dab'
+      } else if (bootMode === 'fm' && !fmOn) {
+        bootMode = 'dab' // FM cerut dar dezactivat -> DAB
+      } else if (bootMode === 'dab' && !dabOn) {
+        bootMode = 'fm'  // DAB cerut dar dezactivat -> FM
+      }
+      ls.mode = bootMode
+      state.mode = bootMode
+
+      // Secventa ordonata de pornire — un singur timeline, comenzi distantate
+      const seq = []
+      const ledsEnabled = config.leds?.enabled !== false ? 1 : 0
+
+      if (state.mode === 'fm') {
+        // FM: mode, led, antena, debug, deemph, seek thresholds, (hd), tune
+        seq.push('MODE=fm')
+        seq.push(`LEDS=${ledsEnabled}`)
+        if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
+        seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
+        seq.push(`DEEMPH=${ls.deemph || 50}`)
+        const seekCfg = config.fm?.seek
+        if (seekCfg?.rssiThreshold !== undefined) seq.push(`FMSEEKRSSI=${seekCfg.rssiThreshold}`)
+        if (seekCfg?.snrThreshold  !== undefined) seq.push(`FMSEEKSNR=${seekCfg.snrThreshold}`)
+        // HDENABLE doar pe chip HD-capable (4688/4689) — pe Si4684 FW nu cunoaste comanda (#2)
+        const hdCapable = config.chipType === 4688 || config.chipType === 4689
+        if (hdCapable) seq.push(`HDENABLE=${config.fm?.hd?.enabled === true ? 1 : 0}`)
+        if (ls.fmFreq) seq.push(`TUNE=${ls.fmFreq}`)
+      } else {
+        // DAB: mode, led, antena, debug, tune (SERVICE se restaureaza la $L)
+        seq.push('MODE=dab')
+        seq.push(`LEDS=${ledsEnabled}`)
+        if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
+        seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
+        if (ls.dabTune !== null) seq.push(`TUNE=${ls.dabTune}`)
+      }
+
+      // MODE pleaca imediat; restul la 200ms distanta, TUNE cu pauza mai mare
+      // dupa MODE (begin-ul din FW dureaza ~1s cu upload de firmware)
+      let t = 0
+      seq.forEach((cmd, i) => {
+        if (i === 0) t = 0
+        else if (cmd.startsWith('TUNE=')) t += 1200
+        else t += 200
+        setTimeout(() => port.write(cmd + '\n'), t)
+      })
+
+      if (config.scan?.autoScanOnStart) {
+        setTimeout(() => {
+          const { startScan } = require('./scanner')
+          startScan(null)
+        }, t + 3000)
+      }
+    }, 300)
+  })
+
+  port.on('error', err => error(`Serial error: ${err.message}`))
+  port.on('close', () => warn(`Port Serial ${port.path} closed`))
+
+  parser.on('data', raw => {
+    const line = raw.trim()
+    if (!line) return
+    // ===== LOG RAW SERIAL (diagnostic phantom mux) =====
+    // Scriem in serial.log fiecare linie de pe serial, cu timestamp si canalul curent.
+    // Sarim $S= (signal) si $R= (RDS) ca sa nu inundam fisierul. Slideshow-ul ($M=
+    // plus chunk-urile base64 multi-linie) se logheaza doar daca
+    // SERIAL_LOG_TO_FILE_SLIDESHOW=true (altfel umple log-ul cu base64 mare).
+    // $EPGRAW= (date EPG brute) se sar mereu din serial.log — se salveaza separat
+    // in fisier .bin daca EPG_SAVE_RAW=true (pt analiza).
+    const isSlideshow = line.startsWith('$M=') || collectingBase64
+    const isEpgRaw = line.startsWith('$EPGRAW=')
+    if (!line.startsWith('$S=') && !line.startsWith('$R=') && !isEpgRaw &&
+        (!isSlideshow || SERIAL_LOG_TO_FILE_SLIDESHOW)) {
+      logSerial(`tune=${state.tune} | ${line}`)
+    }
+    // ===== END LOG RAW =====
+	//if (!line.startsWith('$S=') && !line.startsWith('$R=') && !line.startsWith('$DBG=')) console.log('[SERIAL]', line)
+//    if (!line.startsWith('$S=') && !line.startsWith('$R=')) console.log('[SERIAL]', line)
+//    console.log('[SERIAL]', line)
+
+    // Forward mesaje MOT debug catre clienti
+    const isDebugMsg = line.startsWith('G ') || line.startsWith('ASM') ||
+                       line.startsWith('TRY ASM') || line.startsWith('SLIDE SENT') ||
+                       line.startsWith('INVALID HDR') || line.startsWith('SAME IMAGE') ||
+                       line.startsWith('PRE-RESET') || line.startsWith('hdr=') ||
+                       line.startsWith('writeOff=') || line.startsWith('PANIC') ||
+                       line.startsWith('DBG')
+    if (isDebugMsg) {
+      broadcast({ type: 'motDebug', data: line })
+      return
+    }
+
+    if (line.startsWith('$CHIP=')) {
+      const chipType = parseInt(line.slice(6).trim())
+      state.chipType = chipType
+      try {
+        const cfg = JSON.parse(fs.readFileSync('./config.json', 'utf8'))
+        if (cfg.chipType !== chipType) {
+          cfg.chipType = chipType
+          if (!cfg.fm) cfg.fm = {}
+          if (!cfg.fm.hd) cfg.fm.hd = {}
+          const hdCapable = (chipType === 4688 || chipType === 4689)
+          cfg.fm.hd.enabled = hdCapable
+          fs.writeFileSync('./config.json', JSON.stringify(cfg, null, 2))
+          broadcast({ type: 'hdRadioEnabled', data: hdCapable })
+        }
+      } catch(e) {}
+      // Trimite HDENABLE doar pe chip HD-capable (4688/4689), doar in DAB mode
+      // — pe Si4684/4686 FW e compilat fara HD si nu cunoaste comanda (#2)
+      const hdCapable = (chipType === 4688 || chipType === 4689)
+      if (hdCapable && state.mode !== 'fm' && port && port.isOpen) {
+        const cfg2 = (() => { try { return JSON.parse(fs.readFileSync('./config.json', 'utf8')) } catch(e) { return {} } })()
+        port.write(`HDENABLE=${cfg2.fm?.hd?.enabled ? 1 : 0}\n`)
+      }
+      broadcast({ type: 'chipType', data: chipType })
+      return
+    }
+
+    if (line.startsWith('*BANDSCAN=')) {
+      const body = line.slice(10)
+      const ci = body.indexOf(':')
+      if (ci > 0) {
+        const head = body.slice(0, ci).split(',').map(Number)
+        const rssi = body.slice(ci + 1).split(',').map(Number)
+        if (head.length === 3 && rssi.length > 1) {
+          state.fmBandscan = { start: head[0], stop: head[1], step: head[2], rssi, ts: Date.now() }
+          state.fmBandscanning = false
+          try { fs.writeFileSync('./fm-bandscan.json', JSON.stringify(state.fmBandscan)) } catch (e) {}
+          broadcast({ type: 'fmBandscan', data: state.fmBandscan })
+          info(`FM bandscan: ${rssi.length} points (${head[0]}-${head[1]} kHz)`)
+        }
+      }
+      return
+    }
+
+    if (line.startsWith('*EPGSTART=')) {
+      info(`EPG data service started: ${line.slice(10).trim()}`)
+      return
+    }
+
+    if (line.startsWith('*EPGSTOP')) {
+      info('EPG data service stopped')
+      return
+    }
+
+    // ===== FM MODE MESSAGES =====
+    if (line.startsWith('*MODE=')) {
+      const mode = line.slice(6).trim().toLowerCase()
+      state.mode = mode
+      if (mode === 'fm') {
+        resetFmState()
+      }
+      saveLastState({ mode })
+      broadcast({ type: 'mode', data: mode })
+      return
+    }
+
+    if (line.startsWith('$P=')) {
+      // PI trimis separat — librdsparser il citeste din $R=
+      return
+    }
+
+    if (line.startsWith('$R=')) {
+      const payload = line.slice(3).trim()
+      rdsParseString(payload)
+      // Forward grupul brut catre /rds (format RDSExpert: AAAA BBBB CCCC DDDD,
+      // blocurile nerecuperabile ca ----; BLE = 2 biti/bloc, A in bitii 7-6)
+      if (payload.length >= 16 && /^[0-9A-Fa-f]+$/.test(payload)) {
+        const ble = payload.length >= 18 ? parseInt(payload.slice(16, 18), 16) : 0
+        const blk = []
+        for (let i = 0; i < 4; i++) {
+          const err = (ble >> (6 - i * 2)) & 0x03
+          blk.push(err === 3 ? '----' : payload.slice(i * 4, i * 4 + 4).toUpperCase())
+        }
+        broadcastRdsRaw(blk.join(' ') + '\n')
+      }
+      return
+    }
+
+    if (line.startsWith('$T=')) {
+      const obj = {}
+      line.slice(3).split(';').forEach(p => {
+        const idx = p.indexOf('=')
+        if (idx === -1) return
+        obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()
+      })
+      const title  = obj.TITLE  || ''
+      const artist = obj.ARTIST || ''
+      state.hdTitle  = title
+      state.hdArtist = artist
+      broadcast({ type: 'hdPSD', data: { title, artist } })
+      return
+    }
+
+	if (line.startsWith('$H=')) {
+	  const obj = {}
+	  line.slice(3).split(',').forEach(p => {
+		const idx = p.indexOf('=')
+		if (idx === -1) return
+		obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()
+	  })
+	  
+	  const newLogo    = obj.LOGO   === '1'
+	  const newAcq     = obj.ACQ    === '1'
+	  const newDigital = obj.DIG    === '1'
+	  const newAudAcq  = obj.AUDACQ === '1'
+	  const newSubs    = parseInt(obj.SUBS) || 0
+	  const newCodec   = parseInt(obj.CODEC) ?? 0xFF
+
+	  // broadcast doar daca s-a schimbat ceva important
+	  if (newLogo    === state.hdLogo    &&
+		  newAcq     === state.hdAcq     &&
+		  newDigital === state.hdDigital &&
+		  newAudAcq  === state.hdAudAcq  &&
+		  newSubs    === state.hdSubs    &&
+		  newCodec   === state.hdCodec) return
+
+	  state.hdLogo    = newLogo
+	  state.hdAcq     = newAcq
+	  const wasDigital = state.hdDigital
+	  state.hdDigital = newDigital
+	  state.hdAudAcq  = newAudAcq
+	  state.hdCdnr    = parseInt(obj.CDNR) || 0
+	  state.hdSubs    = newSubs
+	  state.hdCodec   = newCodec
+	  const codecBitrate = { 0: 96, 1: 96, 2: 40, 3: 144, 10: 36, 13: 96 }
+	  state.hdBitrate = codecBitrate[state.hdCodec] || 0
+
+	  // daca am pierdut semnalul digital, curatam arta si resetam programul
+	  if (wasDigital && !newDigital) {
+	    state.hdArt = null
+	    state.hdLogo64 = null
+	    state.hdTitle = ''
+	    state.hdArtist = ''
+	    state.hdCurrentProgram = 0
+	    state.hdSigList = {}
+	    broadcast({ type: 'hdArtClear' })
+	    broadcast({ type: 'hdProgram', data: 0 })
+	    broadcast({ type: 'hdPSD', data: { title: '', artist: '' } })
+	  }
+
+	  broadcast({ type: 'hdStatus', data: {
+		logo:    state.hdLogo,
+		acq:     state.hdAcq,
+		digital: state.hdDigital,
+		audAcq:  state.hdAudAcq,
+		cdnr:    state.hdCdnr,
+		subs:    state.hdSubs,
+		codec:   state.hdCodec,
+		bitrate: state.hdBitrate,
+	  }})
+	  return
+	}
+
+	if (line.startsWith('$SIG=')) {
+	  const entries = line.slice(5).split(';')
+	  entries.forEach(e => {
+		const idx = e.indexOf(',')
+		if (idx === -1) return
+		const num = parseInt(e.slice(0, idx))
+		const name = e.slice(idx + 1).trim()
+		if (!isNaN(num) && name) {
+		  if (!state.hdSigList) state.hdSigList = {}
+		  state.hdSigList[num] = name // acumuleaza, nu inlocuieste (SIG vine fragmentat)
+		}
+	  })
+	  broadcast({ type: 'hdSig', data: state.hdSigList })
+	  return
+	}
+
+    // ===== SEMNAL — DAB sau FM =====
+    if (line.startsWith('$S=')) {
+      const obj = {}
+      line.slice(3).split(',').forEach(p => {
+        const idx = p.indexOf('=')
+        if (idx === -1) return
+        obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()
+      })
+
+		if (state.mode === 'fm') {
+		  if (obj.SIGNAL !== undefined) state.fmSignal = obj.SIGNAL
+		  if (obj.SNR    !== undefined) state.fmSNR    = obj.SNR
+		  if (obj.PILOT  !== undefined) state.fmPilot  = obj.PILOT === '1'
+		  if (obj.BLEND  !== undefined) state.fmBlend  = parseInt(obj.BLEND)
+		  if (obj.MULT !== undefined) state.fmMult = parseInt(obj.MULT)
+		  broadcast({ type: 'fmSignal', data: obj })
+		  updateBandscanPoint(parseFloat(obj.SIGNAL))
+		} else {
+        state.signal = obj
+        broadcast({ type: 'signal', data: obj })
+        const ch = parseInt(state.tune)
+        if (!isNaN(ch) && state.scanResults[ch]) {
+          state.scanResults[ch].signal = parseFloat(obj.SIGNAL) || 0
+          state.scanResults[ch].lock   = obj.LOCK === '1'
+          broadcast({ type: 'scanUpdate', ch, signal: state.scanResults[ch].signal, lock: obj.LOCK === '1' })
+        }
+      }
+      return
+    }
+
+    // ===== DAB MODE MESSAGES =====
+    if (collectingBase64) {
+      if (line.startsWith('$') || line.startsWith('*')) {
+        collectingBase64 = false
+        const buf = slideshowChunks.join('')
+        slideshowChunks = []
+        setImmediate(() => {
+          state.slideshow = buf
+          if (buf) {
+            broadcast({ type: 'image', data: buf })
+            saveSlideshowImage(buf, state.slideshowMime || 'image/jpeg')
+          }
+        })
+      } else {
+        slideshowChunks.push(line)
+        return
+      }
+    }
+
+    if (line.startsWith('$M=SLIDESHOW=1,BASE64=')) {
+      const buf = line.slice(22).trim()
+      state.slideshow = buf
+      state.slideshowMime = 'image/jpeg'
+      if (buf) {
+        broadcast({ type: 'image', data: buf, mime: 'image/jpeg' })
+        saveSlideshowImage(buf, 'image/jpeg')
+      }
+      return
+    }
+
+    if (line.startsWith('$M=SLIDESHOW=2,BASE64=')) {
+      const buf = line.slice(22).trim()
+      state.slideshow = buf
+      state.slideshowMime = 'image/png'
+      if (buf) {
+        broadcast({ type: 'image', data: buf, mime: 'image/png' })
+        saveSlideshowImage(buf, 'image/png')
+      }
+      return
+    }
+
+    if (line.startsWith('$M=SLIDESHOW=0') || line.startsWith('$M=SLIDESHOW=3')) {
+      state.slideshow = ''
+      state.slideshowMime = ''
+      return
+    }
+
+    if (line.startsWith('*SERVICE=')) {
+      state.service     = line.slice(9).trim()
+      state.serviceType = getServiceType(state.service)
+      saveLastState({ dabService: state.service })
+      state.slideshow   = null
+      // reset DL+ la schimbarea serviciului (nu doar la schimbarea muxului):
+      // altfel raman artist/titlu/statie de la serviciul anterior
+      state.dlPlus       = null
+      state.dlPlusAcc    = {}
+      state.dlPlusToggle = null
+      state.dlPlusItemsVisible = true
+      broadcast({ type: 'service', id: state.service, serviceType: state.serviceType })
+      broadcast({ type: 'dlPlus', data: { running: false, toggle: false, objects: [] } })
+      broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
+      return
+    }
+
+    if (line.startsWith('*HDENABLE=')) {
+      const enabled = line.slice(10).trim() === '1'
+      state.hdEnabled = enabled
+      broadcast({ type: 'hdEnabled', data: enabled })
+      return
+    }
+
+    if (line.startsWith('*SEEKFAIL=')) {
+      broadcast({ type: 'fmSeekStatus', active: false, reason: 'no-station', freq: state.fmFreq || null })
+      const { stopFmSeek } = require('./websocket')
+      if (typeof stopFmSeek === 'function') stopFmSeek('no-station', false)
+      return
+    }
+
+    if (line.startsWith('*TUNE=')) {
+      const newTune = line.slice(6).trim()
+      _awaitingTune = false   // confirmare primita — $L= de acum incolo sunt valide
+      if (state.mode === 'fm') {
+        state.fmFreq = parseInt(newTune)
+        state.fmFreqTs = Date.now()
+        rdsClear() // reseteaza decodorul RDS — altfel campurile neschimbate (MS, PS...) nu se mai reemit pe noua statie
+        broadcastRdsRaw('RESET-------#\n') // '#' rupe merge-ul regex-ului RDSExpert intre liniute si grupul urmator
+        broadcast({ type: 'fmFreq', data: state.fmFreq })
+        broadcast({ type: 'fmRdsClear' })
+        // Seek hardware terminat — reseteaza directia
+        const { stopFmSeek } = require('./websocket')
+        if (typeof stopFmSeek === 'function') stopFmSeek('done', true)
+      } else {
+        if (state.tune !== newTune) {
+          state.tune = newTune
+          resetMuxState()
+        }
+        saveLastState({ dabTune: state.tune })
+        broadcast({ type: 'tune', data: state.tune })
+      }
+      return
+    }
+
+    if (line.startsWith('$M=HDART=1,BASE64=')) {
+      const buf = line.slice(18).trim()
+      state.hdArt = buf
+      if (buf) broadcast({ type: 'hdArt', data: buf, mime: 'image/jpeg' })
+      return
+    }
+
+    if (line.startsWith('$M=HDART=2,BASE64=')) {
+      const buf = line.slice(18).trim()
+      state.hdArt = buf
+      if (buf) broadcast({ type: 'hdArt', data: buf, mime: 'image/png' })
+      return
+    }
+
+    if (line.startsWith('$M=HDLOGO=1,BASE64=')) {
+      const buf = line.slice(19).trim()
+      state.hdLogo64 = buf
+      if (buf) broadcast({ type: 'hdLogo', data: buf, mime: 'image/jpeg' })
+      return
+    }
+
+    if (line.startsWith('$M=HDLOGO=2,BASE64=')) {
+      const buf = line.slice(19).trim()
+      state.hdLogo64 = buf
+      if (buf) broadcast({ type: 'hdLogo', data: buf, mime: 'image/png' })
+      return
+    }
+
+    if (line.startsWith('$M=')) return
+
+	if (line.startsWith('$EPGRAW=')) {
+		if (!epgGrabbing) return
+		const hex = line.substring(8);
+		const segNum  = parseInt(hex.substring(0, 4), 16);
+		const numSegs = parseInt(hex.substring(4, 8), 16);
+		const pktLen  = parseInt(hex.substring(8, 12), 16);
+		const payload = Buffer.from(hex.substring(12), 'hex');
+		const hdr = Buffer.alloc(6);
+		hdr.writeUInt16LE(segNum,  0);
+		hdr.writeUInt16LE(numSegs, 2);
+		hdr.writeUInt16LE(pktLen,  4);
+		epgBufChunks.push(Buffer.concat([hdr, payload]));
+	}
+
+    if (line.startsWith('$L=')) {
+      if (_awaitingTune) {
+        logSerial(`tune=${state.tune} | $L= IGNORED (awaitingTune)`)
+        return
+      }
+      const content = line.slice(3)
+      const [headerPart, servicesPartRaw] = content.split(';SERVICES=')
+      const headerParts = headerPart.split(',')
+      const ensembleField = headerParts.find(x => x.startsWith('ENSEMBLE='))
+      if (ensembleField) state.ensemble = ensembleField.slice(9).trim()
+      const ensembleIndex = headerParts.indexOf(ensembleField)
+      if (ensembleIndex !== -1 && headerParts[ensembleIndex + 1]) {
+        state.ensembleName = headerParts[ensembleIndex + 1].trim()
+      }
+      // ECC real din firmware (din DAB_GET_ENSEMBLE_INFO), nu dedus din EID
+      const eccField = headerParts.find(x => x.startsWith('ECC='))
+      if (eccField) {
+        const eccVal = eccField.slice(4).trim()
+        if (eccVal && eccVal !== '00') state.ensembleEcc = eccVal
+      }
+      if (servicesPartRaw) {
+        state.servicesList = servicesPartRaw.split(';').map(s => {
+          const parts = s.split(',')
+          const id = parts[0]?.trim()
+          const type = parts[1]?.trim()
+          let nameField = parts.slice(2).join(',').trim()
+          // firmware trimite "label|shortname" ('|' separa short de label)
+          let shortName = null
+          const pipe = nameField.lastIndexOf('|')
+          if (pipe >= 0) {
+            shortName = nameField.slice(pipe + 1).trim() || null
+            nameField = nameField.slice(0, pipe).trim()
+          }
+          return { id, type, name: nameField, shortName: shortName || nameField }
+        }).filter(s => s.id !== undefined && s.name)
+      }
+      if (state.service && !state.serviceType) {
+        state.serviceType = getServiceType(state.service)
+      }
+      broadcast({ type: 'ensembleInfo', ensemble: state.ensemble, ensembleName: state.ensembleName, ensembleEcc: state.ensembleEcc || null })
+      broadcast({ type: 'servicesList', data: state.servicesList })
+      const hasDataService = state.servicesList.some(s => s.type === '3' && s.name.toUpperCase().includes('EPG'))
+      broadcast({ type: 'hasDataService', data: hasDataService })
+      onServicesListReady()
+
+// Restore service from lastState if none is active yet
+	  const ls = getLastState()
+	  if (ls.dabService && !state.service && !serviceRestored) {
+	    const exists = state.servicesList.some(s => String(s.id) === String(ls.dabService))
+	    if (exists) {
+		  serviceRestored = true
+		  info(`Restoring service from lastState: ${ls.dabService}`)
+		  port.write(`SERVICE=${ls.dabService}\n`)
+		  broadcast({ type: 'activeService', ch: parseInt(state.tune), id: String(ls.dabService) })
+		  broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
+	    }
+	  }
+
+
+      const ch = parseInt(state.tune)
+      if (!isNaN(ch)) {
+        if (state.scanResults[ch] && state.ensemble &&
+            state.scanResults[ch].ensembleId &&
+            state.scanResults[ch].ensembleId !== state.ensemble) {
+          state.scanResults[ch] = null
+        }
+        if (!state.scanResults[ch]) {
+          state.scanResults[ch] = {
+            ch,
+            name:       DAB_CHANNELS[ch].name,
+            freq:       DAB_CHANNELS[ch].freq,
+            signal:     parseFloat(state.signal?.SIGNAL) || 0,
+            lock:       true,
+            ensemble:   state.ensembleName,
+            ensembleId: state.ensemble,
+            services:   []
+          }
+        }
+        const newServices = state.servicesList
+          .filter(s => AUDIO_MODES.includes(s.type))
+          .map(s => ({ id: s.id, name: s.name, type: s.type, shortName: s.shortName }))
+        if (newServices.length > 0) {
+          if (newServices.length >= (state.scanResults[ch].services?.length || 0)) {
+            state.scanResults[ch].ensemble   = state.ensembleName
+            state.scanResults[ch].ensembleId = state.ensemble
+            state.scanResults[ch].lock       = true
+            state.scanResults[ch].services   = newServices
+            broadcast({ type: 'scanResultsUpdated', data: getScanResultsCompact() })
+            saveScanResults()
+          }
+        }
+      }
+      return
+    }
+
+    if (line.startsWith('$I=')) {
+      const obj = {}
+      line.slice(3).split(';').forEach(p => {
+        const idx = p.indexOf('=')
+        if (idx === -1) return
+        obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()
+      })
+      obj.TYPE = state.serviceType
+      state.serviceInfo = obj
+      // Actualizeaza SID in servicesList daca stim indexul
+      if (obj.ID !== undefined && obj.SID) {
+        const svcIdx = state.servicesList.findIndex(s => String(s.id) === String(obj.ID))
+        if (svcIdx >= 0) {
+          state.servicesList[svcIdx].sid = obj.SID.toUpperCase()
+          // Actualizeaza si servicesMap pentru lookup rapid SID -> name
+          if (!state.servicesMap) state.servicesMap = {}
+          state.servicesMap[obj.SID.toUpperCase()] = state.servicesList[svcIdx].name
+        }
+      }
+      broadcast({ type: 'serviceInfo', data: obj })
+      return
+    }
+
+    // DL+ (DL Plus): $DP=IR=x|IT=y|NAME=text|... — INAINTE de $D= (ambele incep cu $D)
+    if (line.startsWith('$DP=')) {
+      // Acumulare stil AbracaDABra: tipurile vin pe rand (Title/Artist intr-un
+      // mesaj, Station/Phone in altul). Le tinem minte intr-un dictionar.
+      // La schimbarea Item Toggle (piesa noua) resetam DOAR tipurile de "item"
+      // (title/artist/album...), pastram statie/contact/programme.
+      let running = false, toggle = null, hasIR = false
+      const incoming = {}
+      for (const p of line.slice(4).split('|')) {
+        const eq = p.indexOf('=')
+        if (eq < 0) continue
+        const key = p.slice(0, eq)
+        const val = p.slice(eq + 1)
+        if (key === 'IR') { running = val === '1'; hasIR = true }
+        else if (key === 'IT') toggle = val === '1'
+        else if (val !== '' && incoming[key] === undefined) incoming[key] = val
+      }
+
+      // tipuri "de item" (legate de piesa curenta) — se sterg la IT nou
+      const ITEM_TYPES = new Set([
+        'TITLE','ALBUM','TRACKNUMBER','ARTIST','COMPOSITION','MOVEMENT',
+        'CONDUCTOR','COMPOSER','BAND','COMMENT','GENRE'
+      ])
+
+      // colectia acumulata (map type->text) pastrata pe state
+      let acc = state.dlPlusAcc || {}
+      // AbracaDABra (dlplusmodel.cpp): la IT schimbat -> STERGE tipurile de item
+      // (melodie noua). La IR=0 -> le ASCUNDE (nu sterge), la IR=1 -> le re-afiseaza.
+      // Deci pastram datele; controlam doar vizibilitatea cu itemsVisible.
+      if (toggle !== null && toggle !== state.dlPlusToggle) {
+        for (const k of Object.keys(acc)) if (ITEM_TYPES.has(k)) delete acc[k]
+        state.dlPlusToggle = toggle
+      }
+      // vizibilitatea itemelor: IR explicit o seteaza; altfel pastram starea
+      if (hasIR) state.dlPlusItemsVisible = running
+      const itemsVisible = state.dlPlusItemsVisible !== false
+      // aplica tipurile primite acum (suprascriu / adauga)
+      for (const [k, v] of Object.entries(incoming)) acc[k] = v
+      state.dlPlusAcc = acc
+
+      // construieste lista pt UI, in ordine logica (item intai, apoi programme/contact)
+      const ORDER = ['TITLE','ARTIST','ALBUM','BAND','GENRE','COMPOSER','CONDUCTOR',
+        'TRACKNUMBER','COMMENT','PROGRAMME.NOW','PROGRAMME.NEXT','PROGRAMME.HOST',
+        'STATIONNAME.LONG','STATIONNAME.SHORT','PROGRAMME.HOMEPAGE','URL',
+        'PHONE.HOTLINE','PHONE.STUDIO','SMS.STUDIO','EMAIL.STUDIO']
+      const keys = Object.keys(acc).sort((a,b) => {
+        const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b)
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+      })
+      // daca itemele sunt ascunse (IR=0), nu le includem in afisare, dar raman in acc
+      const objects = keys
+        .filter(k => itemsVisible || !ITEM_TYPES.has(k))
+        .map(k => ({ type: k, text: acc[k] }))
+
+      const dlp = { running, toggle: !!state.dlPlusToggle, objects }
+      state.dlPlus = dlp
+      broadcast({ type: 'dlPlus', data: dlp })
+      return
+    }
+
+    if (line.startsWith('$D=')) {
+      let text = line.slice(3)
+      if (text.startsWith('RT=')) text = text.slice(3)
+      state.dynamicLabel = text.trim()
+      broadcast({ type: 'dynamicLabel', data: state.dynamicLabel })
+      return
+    }
+
+    if (line.startsWith('*Z=')) {
+      state.antenna = parseInt(line.slice(3))
+      broadcast({ type: 'antenna', data: state.antenna })
+      return
+    }
+  })
+
+  return port
+}
+
+function getPort() { return port }
+let epgPrevService = null
+let epgGrabServiceId = null
+
+function startEpgGrab(serviceId, serviceName, prevService) {
+  if (epgGrabbing) stopEpgGrab()
+  epgPrevService = prevService || null
+  epgGrabServiceId = serviceId || null
+  epgBufChunks = []
+  epgGrabbing = true
+  info(`EPG grab started for service ${serviceId} (${serviceName})`)
+}
+
+function stopEpgGrab() {
+  if (!epgGrabbing) return
+  epgGrabbing = false
+  const chunks = epgBufChunks
+  epgBufChunks = []
+  info(`EPG grab stopped: ${chunks.length} packets received`)
+  if (chunks.length === 0) return
+  // Ruleaza parserul async
+  setImmediate(() => {
+    try {
+      const { parseEpgPacketsFull } = require('./epg-parser')
+      const { broadcast } = require('./websocket')
+      const buffer = Buffer.concat(chunks)
+      // Salveaza buffer-ul EPG brut pt analiza, daca EPG_SAVE_RAW=true
+      if (EPG_SAVE_RAW) {
+        try {
+          const fsRaw = require('fs')
+          const pathRaw = require('path')
+          const rawDir = pathRaw.resolve('./data/epg/raw')
+          fsRaw.mkdirSync(rawDir, { recursive: true })
+          const eidTag = (state.ensemble || 'unknown').toLowerCase()
+          const svcTag = (epgGrabServiceId || 'svc').toString().replace(/[^\w.-]/g, '')
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+          const fname = `epg_${eidTag}_${svcTag}_${stamp}.bin`
+          fsRaw.writeFileSync(pathRaw.join(rawDir, fname), buffer)
+          info(`EPG raw saved: ${fname} (${buffer.length} bytes)`)
+        } catch (e) {
+          warn(`EPG raw save error: ${e.message}`)
+        }
+      }
+      // ECC real din firmware daca e disponibil, altfel dedus din EID (fallback)
+      const ecc = (state.ensembleEcc || (state.ensemble || '').slice(0, 2) || '00').toLowerCase()
+      const eid = (state.ensemble || '').toLowerCase()
+      const { xmlFiles, logos } = parseEpgPacketsFull(buffer, { ecc, eid })
+      const fs2 = require('fs')
+      const path2 = require('path')
+      // Salveaza XML-uri
+      const epgDir = path2.resolve('./data/epg')
+      fs2.mkdirSync(epgDir, { recursive: true })
+      for (const { filename, xml } of xmlFiles) {
+        fs2.writeFileSync(path2.join(epgDir, filename), xml, 'utf8')
+      }
+      // Salveaza logo-uri
+      const logoDir = path2.resolve('./data/epg/logos')
+      fs2.mkdirSync(logoDir, { recursive: true })
+      for (const { filename, size, data, extra: isExtra } of logos) {
+        const targetDir = isExtra ? path2.join(logoDir, 'extra') : logoDir
+        fs2.mkdirSync(targetDir, { recursive: true })
+        fs2.writeFileSync(path2.join(targetDir, filename), data)
+      }
+      info(`EPG parsed: ${xmlFiles.length} XML, ${logos.length} logos`)
+      broadcast({ type: 'epgGrabStatus', status: 'done', xmlCount: xmlFiles.length, logoCount: logos.length })
+    } catch(e) {
+      const { warn } = require('./logger')
+      warn(`EPG parse error: ${e.message}`)
+    }
+  })
+}
+
+function getEpgGrabFile() {
+  return epgGrabFile
+}
+
+function getEpgPrevService() {
+  return epgPrevService
+}
+
+function setAwaitingTune(val) { _awaitingTune = val }
+
+module.exports = { initSerial, resetMuxState, getPort, startEpgGrab, stopEpgGrab, getEpgGrabFile, getEpgPrevService, getEpgBufSize: () => epgBufChunks.length, logSerial, setAwaitingTune }

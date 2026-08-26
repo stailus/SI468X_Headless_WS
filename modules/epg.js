@@ -1,0 +1,152 @@
+'use strict'
+
+const fs   = require('fs')
+const path = require('path')
+const { DOMParser } = require('@xmldom/xmldom')
+
+const { state } = require('./state')
+
+const EPG_DIR = path.resolve('./data/epg')
+
+// ── Parse un fisier XML EPG → array de programe ──────────────────────────────
+function parseEpgXml(xmlStr) {
+    const doc = new DOMParser().parseFromString(xmlStr, 'text/xml')
+    const programmes = []
+
+    const progNodes = doc.getElementsByTagName('programme')
+    for (let i = 0; i < progNodes.length; i++) {
+        const p   = progNodes[i]
+        const loc = p.getElementsByTagName('time')[0]
+        if (!loc) continue
+
+        const timeStr = loc.getAttribute('time')
+        const durStr  = loc.getAttribute('duration')
+        if (!timeStr) continue
+
+        const startTime = new Date(timeStr)
+        const durationSec = parseDuration(durStr)
+
+        const mediumName = getText(p.getElementsByTagName('mediumName')[0])
+        const longName   = getText(p.getElementsByTagName('longName')[0])
+        const shortDesc  = getText(p.getElementsByTagName('shortDescription')[0])
+
+        programmes.push({
+            id:          p.getAttribute('shortId') || p.getAttribute('id'),
+            name:        mediumName || longName || '?',
+            longName:    longName || mediumName,
+            shortDesc,
+            startTime:   startTime.toISOString(),
+            durationSec,
+            endTime:     new Date(startTime.getTime() + durationSec * 1000).toISOString(),
+        })
+    }
+
+    return programmes
+}
+
+function getText(el) {
+    if (!el) return null
+    const cd = el.getElementsByTagName('![CDATA[')
+    const t = el.textContent || ''
+    return t.trim() || null
+}
+
+function parseDuration(str) {
+    if (!str) return 0
+    // PT1H30M0S
+    const m = str.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)
+    if (!m) return 0
+    return (parseInt(m[1]||0)*3600) + (parseInt(m[2]||0)*60) + parseInt(m[3]||0)
+}
+
+// ── Endpoint GET /api/epg ────────────────────────────────────────────────────
+function registerEpg(app) {
+    app.get('/api/epg', (req, res) => {
+        const eid = (req.query.ensemble || state.ensemble || '').toLowerCase().replace(/[^a-f0-9]/g, '')
+        const dateStr = req.query.date // YYYYMMDD optional
+
+        if (!eid) return res.json({ error: 'no ensemble', services: [] })
+
+        if (!fs.existsSync(EPG_DIR)) {
+            return res.json({ error: 'epg dir not found', services: [] })
+        }
+
+        const files = fs.readdirSync(EPG_DIR).filter(f => f.endsWith('_PI.xml'))
+
+        // Filtreaza fisierele pentru EID-ul curent si data (azi daca nu e specificata)
+        const today = dateStr || new Date().toISOString().slice(0, 10).replace(/-/g, '')
+
+        const matched = files.filter(f => {
+            const parts = f.split('_')
+            // Format: YYYYMMDD_ecc+eid+sid_scids_PI.xml
+            // EID-ul e inclus in parts[1], ex: de010ec sau e010ec
+            return parts[0] === today && parts[1] && parts[1].includes(eid)
+        })
+		console.log('[EPG] eid:', eid, 'today:', today, 'matched:', matched.length, 'total:', files.length)
+
+        const services = {}
+
+        for (const file of matched) {
+            try {
+                const xml = fs.readFileSync(path.join(EPG_DIR, file), 'utf8')
+                const doc = new DOMParser().parseFromString(xml, 'text/xml')
+
+                // Extrage serviceScope id (bearer)
+                const scope  = doc.getElementsByTagName('serviceScope')[0]
+                const bearer = scope ? scope.getAttribute('id') : null
+                if (!bearer) continue
+
+                // Extrage SID din bearer: dab:de0.10ec.d391.0 → D391
+                const sidMatch = bearer.match(/dab:[^.]+\.[^.]+\.([^.]+)\./i)
+                const sid = sidMatch ? sidMatch[1].toUpperCase() : bearer
+
+                const programmes = parseEpgXml(xml)
+
+                services[sid] = {
+                    bearer,
+                    sid,
+                    programmes,
+                }
+            } catch(e) {
+                console.error('[EPG] Error parsing', file, e.message)
+            }
+        }
+
+        // Ordoneaza serviciile dupa SID
+        const sortedServices = Object.values(services).sort((a, b) =>
+            a.sid.localeCompare(b.sid)
+        )
+
+        // Sorteaza programele dupa startTime
+        sortedServices.forEach(svc => {
+            svc.programmes.sort((a, b) => new Date(a.startTime) - new Date(b.startTime))
+        })
+
+        // Adauga names din servicesMap (SID hex -> name) populat din $I=
+        sortedServices.forEach(svc => {
+            const name = (state.servicesMap || {})[svc.sid.toUpperCase()]
+            svc.name = name || svc.sid
+        })
+
+        res.json({
+            ensemble: state.ensemble,
+            ensembleName: state.ensembleName,
+            date: today,
+			serverTime: new Date().toISOString(),
+            services: sortedServices,
+        })
+    })
+
+    // Lista de date disponibile pentru EPG
+    app.get('/api/epg/dates', (req, res) => {
+        if (!fs.existsSync(EPG_DIR)) return res.json([])
+        const eid = (state.ensemble || '').toLowerCase()
+        const files = fs.readdirSync(EPG_DIR).filter(f =>
+            f.endsWith('_PI.xml') && eid && f.includes(eid)
+        )
+        const dates = [...new Set(files.map(f => f.split('_')[0]))].sort()
+        res.json(dates)
+    })
+}
+
+module.exports = { registerEpg }

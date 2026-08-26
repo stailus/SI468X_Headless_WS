@@ -1,0 +1,294 @@
+// fm.js — FM tuning, seek, signal, AF, presets statii, fallback artwork
+// Variabile globale (in main.js): fmFreqKHz, fmStationsDb, fmSeekDirection,
+// lastFmSignal, lastFmSignalAt, lastFmIdentityAt, lastFmIdentityValue, currentMode
+// Functii externe: wsSend, themeColor, resetFmRdsUI, drawFmSpectrum,
+// updateFmFreqDisplay, applyFmStationPreset, setFmFallbackArtwork, markActiveServiceInList
+
+function usefulArtworkText(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim()
+  return text && text !== '-' ? text : ''
+}
+
+function slugForArtwork(value) {
+  return usefulArtworkText(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+function freqToKhz(value) {
+  const num = Number(value)
+  return Number.isFinite(num) ? Math.round(num * 10) * 100 : null
+}
+
+function clampFmKhz(khz) {
+  return Math.max(FM_MIN_KHZ, Math.min(FM_MAX_KHZ, khz))
+}
+
+async function loadFmStationsDb() {
+  try {
+    const response = await fetch('/data/fm-stations.json', { cache: 'no-cache' })
+    if (!response.ok) throw new Error(`fm station db ${response.status}`)
+    const stations = await response.json()
+    fmStationsDb = Array.isArray(stations) ? stations : []
+    fmStationsByKHz = new Map()
+    fmStationsDb.forEach(station => {
+      const khz = freqToKhz(station.frequency)
+      if (khz) fmStationsByKHz.set(khz, station)
+    })
+    applyFmStationPreset(fmFreqKHz)
+  } catch (err) {
+    console.warn('FM station DB failed:', err)
+  }
+}
+
+function getFmStationPreset(khz) {
+  return fmStationsByKHz.get(clampFmKhz(khz)) || null
+}
+
+function currentFmIdentity() {
+  const pi = usefulArtworkText(document.getElementById('fmPIGrid')?.textContent)
+    || usefulArtworkText(document.getElementById('fmPI')?.dataset?.pi)
+  const ps = usefulArtworkText(document.getElementById('fmStationTitle')?.textContent)
+    || usefulArtworkText(document.getElementById('fmPS')?.textContent)
+  return `${pi}|${ps}`.toUpperCase()
+}
+
+function applyFmStationPreset(khz) {
+  const station = getFmStationPreset(khz)
+  if (!station) return false
+
+  const name = usefulArtworkText(station.name)
+  const pi = usefulArtworkText(station.pi)
+  const titleEl = document.getElementById('fmStationTitle')
+  const psEl = document.getElementById('fmPS')
+  const piEl = document.getElementById('fmPI')
+  const piGrid = document.getElementById('fmPIGrid')
+
+  if (name) {
+    if (titleEl) titleEl.textContent = name
+    if (psEl) psEl.textContent = name
+    document.getElementById('headerEnsemble').textContent = name
+  }
+  if (pi) {
+    if (piEl) {
+      piEl.dataset.pi = pi
+      updateFmdxLink()
+    }
+    if (piGrid) piGrid.textContent = pi
+  }
+
+  setFmFallbackArtwork()
+  window.Si468xMediaSession?.update?.()
+  return true
+}
+
+function buildFmTextArtwork(label, sublabel) {
+  const title = usefulArtworkText(label) || 'FM'
+  const detail = usefulArtworkText(sublabel)
+  const escape = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  const safeTitle = escape(title)
+  const safeDetail = escape(detail)
+  const parts = safeTitle.split(/\s+/)
+  const first = parts.length > 1 ? parts.slice(0, -1).join(' ') : safeTitle
+  const second = parts.length > 1 ? parts[parts.length - 1] : ''
+  const main = second
+    ? `<text x="256" y="232" text-anchor="middle" font-size="75" font-weight="800" fill="#fff">${first}</text><text x="256" y="328" text-anchor="middle" font-size="75" font-weight="900" fill="#fff">${second}</text>`
+    : `<text x="256" y="282" text-anchor="middle" font-size="75" font-weight="900" fill="#fff">${first}</text>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111b"/><stop offset="1" stop-color="#102133"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><rect x="28" y="28" width="456" height="456" rx="36" fill="none" stroke="${themeColor('--accent','#00d2ff')}" stroke-opacity=".45" stroke-width="4"/><text x="256" y="96" text-anchor="middle" font-size="42" font-weight="800" letter-spacing="9" fill="${themeColor('--accent','#00d2ff')}">FM</text>${main}${safeDetail ? `<text x="256" y="438" text-anchor="middle" font-size="34" font-weight="700" fill="#8aa1b5">${safeDetail}</text>` : ''}</svg>`
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+
+function setFmFallbackArtwork() {
+  const FM_LOGO_LOOKUP = false // pune true cand ai logo-uri in /images/fm-logos/
+  const artImg = document.getElementById('hdArtImg')
+  const placeholder = document.getElementById('hdArtPlaceholder')
+  if (!artImg) return
+  if (artImg.dataset.liveArt === 'true' && artImg.style.display !== 'none') return
+
+  const pi = usefulArtworkText(document.getElementById('fmPIGrid')?.textContent)
+    || usefulArtworkText(document.getElementById('fmPI')?.dataset?.pi)
+  const station = usefulArtworkText(document.getElementById('fmStationTitle')?.textContent)
+  const freq = usefulArtworkText(document.getElementById('fmFreqDisplay')?.textContent)
+  const hasStationIdentity = !!(pi || station)
+  if (!hasStationIdentity && artImg.dataset.fallbackType === 'logo' && artImg.style.display !== 'none') return
+
+  const freqDash = freq.replace(/\s*FM\s*$/i, '').replace('.', '-')
+  const freqCompact = freq.replace(/\s*FM\s*$/i, '').replace('.', '')
+  const names = [pi.toUpperCase(), freqDash, freqCompact, slugForArtwork(station)].filter(Boolean)
+  const candidates = []
+  names.forEach(name => ['png', 'jpg', 'jpeg', 'webp'].forEach(ext => candidates.push(`/images/fm-logos/${name}.${ext}`)))
+
+  let index = 0
+  const useText = () => {
+    const key = `text|${station || freq || pi || 'FM'}|${pi || freq || ''}`
+    if (artImg.dataset.fallbackKey === key && artImg.style.display !== 'none') return
+    artImg.dataset.fallbackType = 'text'
+    artImg.dataset.fallbackKey = key
+    artImg.dataset.liveArt = 'false'
+    artImg.src = buildFmTextArtwork(station || freq || pi || 'FM', pi || freq)
+    artImg.style.display = 'block'
+    if (placeholder) placeholder.style.display = 'none'
+    window.Si468xMediaSession?.update?.()
+  }
+  const tryNext = () => {
+    if (!FM_LOGO_LOOKUP || index >= candidates.length) return useText()
+    const src = candidates[index++]
+    const probe = new Image()
+    probe.onload = () => {
+      if (artImg.dataset.fallbackKey === `logo|${src}` && artImg.style.display !== 'none') return
+      artImg.dataset.fallbackType = 'logo'
+      artImg.dataset.fallbackKey = `logo|${src}`
+      artImg.dataset.liveArt = 'false'
+      artImg.src = src
+      artImg.style.display = 'block'
+      if (placeholder) placeholder.style.display = 'none'
+      window.Si468xMediaSession?.update?.()
+    }
+    probe.onerror = tryNext
+    probe.src = src
+  }
+  tryNext()
+}
+
+function updateFmdxLink() {
+  const el = document.getElementById('fmPI')
+  if (!el) return
+  const freq = (fmFreqKHz / 1000).toFixed(1)
+  const pi = el.dataset.pi || ''
+  const url = `https://maps.fmdx.org/#qth=${fmdxLat},${fmdxLon}&freq=${freq}${pi ? '&findPi=' + pi : ''}`
+  const a = el.querySelector('a')
+  if (a) { a.href = url; a.textContent = pi || '-' }
+  else el.innerHTML = `<a href="${url}" target="_blank" style="color:var(--text-bright); text-decoration:none;">${pi || '-'}</a>`
+}
+
+function updateFmFreqDisplay(khz) {
+  const mhz = (khz / 1000).toFixed(1)
+  const el = document.getElementById('fmFreqDisplay')
+  if (el) el.textContent = mhz
+  const headerTune = document.getElementById('headerTune')
+  if (headerTune && currentMode === 'fm') headerTune.textContent = `${mhz} MHz`
+  updateFmdxLink()
+  setFmFallbackArtwork()
+}
+
+function setFmSeekStatus(status) {
+  if (!status || !status.active) {
+    fmSeekDirection = 0
+    document.querySelectorAll('.tune-seek').forEach(btn => btn.classList.remove('scanning'))
+    return
+  }
+  fmSeekDirection = status.direction < 0 ? -1 : 1
+  markFmSeek(fmSeekDirection)
+}
+
+function stopFmSeek(options = {}) {
+  fmSeekDirection = 0
+  document.querySelectorAll('.tune-seek').forEach(btn => btn.classList.remove('scanning'))
+  if (options.remote !== false) wsSend({ type: 'stopFmSeek' })
+}
+
+function markFmSeek(direction) {
+  document.querySelectorAll('.tune-seek').forEach(btn => btn.classList.remove('scanning'))
+  const btn = document.querySelector(direction < 0 ? '.tune-seek-prev' : '.tune-seek-next')
+  if (btn) btn.classList.add('scanning')
+}
+
+function tuneFmTo(khz, options = {}) {
+  if (epgGrabbing) return // blocat in timpul EPG grab
+  if (typeof fmBandscanning !== 'undefined' && fmBandscanning) return // blocat in timpul FM bandscan
+  stopFmSeek()
+  fmFreqKHz = clampFmKhz(khz)
+  lastFmSignal = null
+  lastFmSignalAt = 0
+  lastFmIdentityAt = 0
+  updateFmFreqDisplay(fmFreqKHz)
+  drawFmSpectrum()
+  resetFmRdsUI()
+  applyFmStationPreset(fmFreqKHz)
+  wsSend({ type: 'setFmFreq', freq: fmFreqKHz })
+  if (options.focusInput) {
+    const inp = document.getElementById('fmFreqInput')
+    if (inp) {
+      inp.value = ''
+      inp.focus()
+    }
+  }
+}
+
+function fmTune() {
+  const inp = document.getElementById('fmFreqInput')
+  if (!inp) return
+  const raw = inp.value.replace(',', '').replace('.', '').replace(/\D/g, '')
+  if (!raw) return
+  let mhz
+  if (raw.startsWith('1')) {
+    mhz = parseInt(raw.slice(0, 3)) + (parseInt(raw[3] || '0') / 10)
+  } else {
+    mhz = parseInt(raw.slice(0, 2)) + (parseInt(raw[2] || '0') / 10)
+  }
+  let khz = Math.round(mhz * 10) * 100
+  tuneFmTo(khz, { focusInput: true })
+}
+
+function fmStep(delta) {
+  tuneFmTo(fmFreqKHz + delta * 100)
+}
+
+function fmSeek(direction) {
+  if (epgGrabbing) return // blocat in timpul EPG grab
+  if (typeof fmBandscanning !== 'undefined' && fmBandscanning) return // blocat in timpul FM bandscan
+  direction = direction < 0 ? -1 : 1
+  if (fmSeekDirection === direction) {
+    stopFmSeek()
+    return
+  }
+
+  stopFmSeek({ remote: false })
+  fmSeekDirection = direction
+  markFmSeek(direction)
+  wsSend({ type: 'startFmSeek', direction })
+}
+
+function updateFmSignal(data) {
+  if (!data) return
+  const sig = parseFloat(data.SIGNAL)
+  const snr = parseFloat(data.SNR)
+  if (!isNaN(sig)) {
+    const absSig = Math.abs(sig)
+    const now = Date.now()
+    lastFmSignal = absSig
+    lastFmSignalAt = now
+    signalHistory.push(Math.abs(sig))
+    if (signalHistory.length > MAX_POINTS * 2) signalHistory.splice(0, MAX_POINTS)
+    document.getElementById('signalBig').innerHTML = sig.toFixed(1) + '<span>dBuV</span>'
+    const el = document.getElementById('fmSignalVal')
+    if (el) el.textContent = sig.toFixed(1) + ' dBuV'
+  }
+  if (!isNaN(snr)) {
+    const el = document.getElementById('fmSNRVal')
+    if (el) el.textContent = snr.toFixed(0) + ' dB'
+  }
+  // Stereo/Mono indicator
+  if (data.PILOT !== undefined) {
+    const isStereo = data.PILOT === '1'
+    const badge = document.getElementById('fmStereoBadge')
+    const mono  = document.getElementById('fmMonoText')
+    if (badge) badge.style.display = isStereo ? 'inline-block' : 'none'
+    if (mono)  mono.style.display  = isStereo ? 'none' : 'inline-block'
+  }
+  if (data.MULT !== undefined) {
+	const el = document.getElementById('fmMultVal')
+	if (el) el.textContent = data.MULT + ' %'
+  }
+}
+
+function updateFmAF(afList) {
+  const el = document.getElementById('fmAFList')
+  if (!el || !afList) return
+  el.innerHTML = afList.map(f => `
+    <div class="svc-scan-item" style="cursor:pointer; padding:6px 8px;" onclick="fmTuneAF('${f}')">${f} MHz</div>
+  `).join('')
+}
+
+function fmTuneAF(mhz) {
+  const khz = Math.round(parseFloat(mhz) * 10) * 100
+  tuneFmTo(khz)
+}

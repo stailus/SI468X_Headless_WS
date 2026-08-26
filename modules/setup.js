@@ -1,0 +1,1596 @@
+const express = require('express')
+const { SerialPort } = require('serialport')
+const { exec } = require('child_process')
+const fs = require('fs')
+const path = require('path')
+
+// Calea catre ffmpeg: ffmpeg-static daca e instalat, altfel 'ffmpeg' din PATH.
+// Folosit pentru enumerarea placilor de sunet pe Windows (dshow).
+let FFMPEG_BIN = 'ffmpeg'
+try {
+  const ffStatic = require('ffmpeg-static')
+  if (ffStatic && typeof ffStatic === 'string') FFMPEG_BIN = ffStatic
+} catch (e) {}
+
+const crypto = require('crypto')
+const { getClientSnapshot } = require('./clients')
+
+const CONFIG_PATH = path.join(__dirname, '../config.json')
+
+function broadcast(msg) {
+  try { require('./websocket').broadcast(msg) } catch(e) {}
+}
+
+// ===== AUTH =====
+const activeSessions = new Map()
+const SESSION_TTL = 4 * 60 * 60 * 1000 // 4 ore
+
+function generateToken() {
+  return crypto.randomBytes(32).toString('hex')
+}
+
+function isValidSession(req) {
+  const cookie = req.headers.cookie || ''
+  const match = cookie.match(/setup_session=([a-f0-9]+)/)
+  if (!match) return false
+  const token = match[1]
+  const ts = activeSessions.get(token)
+  if (!ts) return false
+  if (Date.now() - ts > SESSION_TTL) { activeSessions.delete(token); return false }
+  activeSessions.set(token, Date.now())
+  return true
+}
+
+function requireAuth(req, res, next) {
+  const cfg = readConfig()
+  if (!cfg.auth?.password) return res.redirect('/setup/first-run')
+  if (!isValidSession(req)) return res.redirect('/setup/login')
+  next()
+}
+
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
+  } catch(e) {
+    return {}
+  }
+}
+
+function saveConfig(newConfig) {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(newConfig, null, 2))
+}
+
+async function getSerialPorts() {
+  try {
+    const ports = await SerialPort.list()
+    return ports.map(p => ({
+      path: p.path,
+      manufacturer: p.manufacturer || '',
+      productName: p.friendlyName || p.productName || '',
+      pnpId: p.pnpId || '',
+      vendorId: p.vendorId || '',
+      productId: p.productId || ''
+    }))
+  } catch(e) {
+    return []
+  }
+}
+	function getAudioDevices() {
+	  return new Promise((resolve) => {
+		if (process.platform === 'win32') {
+		  // Windows - ffmpeg dshow enumeration
+		  const { spawn } = require('child_process')
+		  const ffmpeg = spawn(FFMPEG_BIN, ['-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'], { windowsHide: true })
+		  let output = ''
+		  ffmpeg.stderr.on('data', d => output += d.toString())
+        	ffmpeg.on('close', () => {
+			const devices = []
+			const lines = output.split('\n')
+			for (const line of lines) {
+			const match = line.match(/"([^"]+)"\s+\(audio\)/)
+		if (match) {
+		  devices.push({ id: match[1], name: match[1] })
+		}
+	  }
+	  resolve(devices)
+	})
+    } else if (process.platform === 'darwin') {
+      // macOS - sox coreaudio enumeration
+      // Format output: sox INFO coreaudio: Found Audio Device "Nume"
+      // Pe macOS sox foloseste NUMELE device-ului ca identificator (nu index).
+      const { exec } = require('child_process')
+      exec('sox -V6 -n -t coreaudio dummy 2>&1', (err, stdout, stderr) => {
+        const output = (stdout || '') + (stderr || '')
+        const devices = []
+        const seen = new Set()
+        const lines = output.split('\n')
+        for (const line of lines) {
+          const match = line.match(/Found Audio Device "([^"]+)"/)
+          if (match) {
+            const name = match[1]
+            // doar intrari: excludem device-urile de Output
+            if (/output/i.test(name)) continue
+            if (seen.has(name)) continue
+            seen.add(name)
+            // id/name = numele real (folosit de sox la captura, nu-l schimbam).
+            // label = text afisat mai descriptiv (Line In) doar pe macOS.
+            devices.push({ id: name, name: name, label: name + ' (Line In)' })
+          }
+        }
+        resolve(devices)
+      })
+    } else {
+      // Linux - arecord
+    exec('arecord -l 2>/dev/null', (err, stdout) => {
+	  if (err) return resolve([])
+	  const devices = []
+	  const lines = stdout.split('\n')
+	  for (const line of lines) {
+		const match = line.match(/^card \d+:\s+(\S+)\s+\[([^\]]+)\].*device (\d+):[^\[]+\[([^\]]+)\]/)
+		if (match) {
+		  const cardId = match[1]      // ex: sndrpihifiberry
+		  const cardName = match[2]    // ex: sndrpihifiberry
+		  const deviceNum = match[3]
+		  const deviceName = match[4]
+		  devices.push({
+			id: `plughw:${cardId}`,
+			idPlug: `plughw:${cardId}`,
+			name: `${cardName} - ${deviceName} (plughw:${cardId})`
+		  })
+		}
+	  }
+	  resolve(devices)
+	})
+    }
+  })
+}
+
+const setupHTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SI468X Webserver — Setup</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/themes.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;800&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #080e14;
+      --surface: #0d1821;
+      --surface2: #111c27;
+      --border: #1a2d42;
+      --accent: #00d2ff;
+      --accent2: #0077aa;
+      --text: #c8dce8;
+      --muted: #4a6478;
+      --success: #00e676;
+      --error: #ff5252;
+      --warn: #ffab40;
+    }
+
+    .toggle-wrap { display:flex; align-items:center; gap:12px; }
+    .toggle-wrap span { font-size:13px; color:var(--text); }
+    .toggle { position:relative; width:48px; height:26px; flex-shrink:0; }
+    .toggle input { opacity:0; width:0; height:0; }
+    .toggle-slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background:var(--border); border-radius:26px; transition:.3s; }
+    .toggle-slider:before { position:absolute; content:""; height:18px; width:18px; left:4px; bottom:4px; background:var(--muted); border-radius:50%; transition:.3s; }
+    .toggle input:checked + .toggle-slider {  }
+    .toggle input:checked + .toggle-slider:before { transform:translateX(22px); background:var(--accent); }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+      padding-left: max(20px, env(safe-area-inset-left));
+      padding-right: max(20px, env(safe-area-inset-right));
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: 
+        radial-gradient(ellipse 600px 400px at 20% 10%, rgba(0,120,180,0.07) 0%, transparent 70%),
+        radial-gradient(ellipse 400px 300px at 80% 80%, rgba(0,210,255,0.05) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1100px;
+    }
+    .cards-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .card-full {
+      grid-column: 1 / -1;
+    }
+    @media (max-width: 700px) {
+      .cards-grid { grid-template-columns: 1fr; }
+    }
+
+    header {
+      margin-bottom: 40px;
+      border-left: 3px solid var(--accent);
+      padding-left: 16px;
+    }
+
+    header h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.5px;
+    }
+
+    header h1 span { color: var(--accent); }
+
+    header p {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 20px;
+      min-width: 0;
+    }
+
+    .cards-grid .card { margin-bottom: 0; }
+
+    .card-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--accent);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .card-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    label {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    select, input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      padding: 10px 14px;
+      outline: none;
+      transition: border-color 0.2s;
+      margin-bottom: 16px;
+      appearance: none;
+      -webkit-appearance: none;
+      min-height: 44px;
+    }
+
+    select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%234a6478' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 14px center;
+      padding-right: 36px;
+    }
+
+    select:focus, input:focus {
+    }
+
+    .row2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+
+    .feature-stack {
+      min-width: 0;
+    }
+
+    .ant-name-grid {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ant-name-grid > div {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .btn {
+      background: var(--accent);
+      color: #080e14;
+      border: none;
+      border-radius: 6px;
+      padding: 12px 28px;
+      font-family: 'Syne', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    .btn:hover { opacity: 0.85; }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      margin-top: 0;
+      width: auto;
+      padding: 8px 16px;
+      font-size: 11px;
+      min-height: 38px;
+    }
+
+    .btn-danger {
+      background: transparent;
+      border: 1px solid rgba(255,171,64,0.45);
+      color: var(--warn);
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .current-config {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 16px;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+    }
+
+    .current-config span { color: var(--accent); }
+
+    .toast {
+      position: fixed;
+      bottom: max(30px, env(safe-area-inset-bottom));
+      right: max(30px, env(safe-area-inset-right));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 20px;
+      font-size: 13px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 100;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    .toast.show { display: flex; }
+    .toast.success { border-color: var(--success); color: var(--success); }
+    .toast.error { border-color: var(--error); color: var(--error); }
+
+    .refresh-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(0,210,255,0.1);
+      border: 1px solid rgba(0,210,255,0.2);
+      color: var(--accent);
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-size: 10px;
+      letter-spacing: 1px;
+    }
+
+    .current-val {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: -12px;
+      margin-bottom: 16px;
+    }
+
+    .current-val span { color: var(--accent); }
+
+    .client-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .client-status {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .client-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .client-empty {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface2);
+      color: var(--muted);
+      font-size: 12px;
+      padding: 14px;
+    }
+
+    .client-row {
+      display: grid;
+      grid-template-columns: minmax(140px, 1.1fr) minmax(120px, 1fr) auto;
+      gap: 14px;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface2);
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .client-ip {
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+
+    .client-location {
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    .client-meta {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .client-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid rgba(0,210,255,0.2);
+      background: rgba(0,210,255,0.08);
+      color: var(--accent);
+      border-radius: 4px;
+      padding: 3px 7px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .6px;
+    }
+
+    .client-pill.audio {
+      border-color: rgba(0,230,118,0.25);
+      background: rgba(0,230,118,0.08);
+      color: var(--success);
+    }
+
+    .client-pill.stream {
+      border-color: rgba(255,171,64,0.25);
+      background: rgba(255,171,64,0.08);
+      color: var(--warn);
+    }
+
+    .client-time {
+      color: var(--muted);
+      font-size: 11px;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 700px) {
+      body {
+        align-items: stretch;
+        padding: 18px 12px 28px;
+        padding-left: max(12px, env(safe-area-inset-left));
+        padding-right: max(12px, env(safe-area-inset-right));
+        padding-bottom: max(28px, env(safe-area-inset-bottom));
+      }
+
+      .wrap { max-width: none; }
+
+      header {
+        margin-bottom: 18px;
+        padding-left: 12px;
+      }
+
+      header h1 {
+        font-size: 23px;
+        letter-spacing: 0;
+      }
+
+      header p {
+        font-size: 11px;
+        line-height: 1.45;
+      }
+
+      .card {
+        padding: 16px;
+        border-radius: 7px;
+        margin-bottom: 14px;
+      }
+
+      .card-title {
+        font-size: 12px;
+        letter-spacing: 1.4px;
+        margin-bottom: 14px;
+      }
+
+      .card-title::after { min-width: 24px; }
+
+      .row2,
+      .features-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+
+      .ant-name-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .toggle-wrap {
+        min-height: 44px;
+        align-items: center;
+      }
+
+      .toggle-wrap span {
+        line-height: 1.3;
+      }
+
+      .refresh-btn {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+      }
+
+      .refresh-btn .btn-secondary {
+        width: auto;
+        min-width: 118px;
+      }
+
+      .current-config {
+        font-size: 11px;
+        padding: 12px;
+        margin-bottom: 0;
+      }
+
+      .client-toolbar {
+        display: grid;
+        grid-template-columns: auto 1fr;
+      }
+
+      .client-toolbar .btn-secondary {
+        width: auto;
+        min-width: 118px;
+      }
+
+      .client-row { grid-template-columns: 1fr; gap: 10px; }
+      .client-time { text-align: left; }
+
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: max(14px, env(safe-area-inset-bottom));
+        justify-content: center;
+      }
+
+      .action-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 380px) {
+      body {
+        padding-left: 10px;
+        padding-right: 10px;
+      }
+
+      .card { padding: 14px; }
+
+      .ant-name-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .refresh-btn,
+      .client-toolbar {
+        grid-template-columns: 1fr;
+      }
+
+      .refresh-btn .btn-secondary,
+      .client-toolbar .btn-secondary {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Si468X <span>Setup</span></h1>
+    <p id="setupSubtitle">Configure serial port and audio device — saved to config.json</p>
+  </header>
+
+  <div class="card card-full">
+    <div class="card-title">Current Config</div>
+    <div class="current-config" id="currentConfig">Loading...</div>
+  </div>
+
+  <div class="cards-grid">
+    <div class="card">
+      <div class="card-title">Serial Port / HTTP Port</div>
+      <div class="refresh-btn">
+        <button class="btn btn-secondary" onclick="loadPorts()">↻ Refresh</button>
+        <span id="portsStatus" style="font-size:11px; color:var(--muted); margin-left:8px;"></span>
+      </div>
+      <label>Serial Port</label>
+      <select id="serialPort"></select>
+      <div class="current-val">Current: <span id="currentPort">-</span></div>
+      <label>Server Name</label>
+      <input type="text" id="serverName" value="Si468X Webserver" maxlength="40" placeholder="e.g. My DAB Receiver">
+      <div class="current-val">Shown top-left in the UI</div>
+      <label style="margin-top:8px;">HTTP Port</label>
+      <input type="number" id="serverPort" value="3000">
+    </div>
+
+    <div class="card">
+      <div class="card-title">Audio Device</div>
+      <div class="refresh-btn">
+        <button class="btn btn-secondary" onclick="loadAudio()">↻ Refresh</button>
+        <span id="audioStatus" style="font-size:11px; color:var(--muted); margin-left:8px;"></span>
+      </div>
+      <label>Select Device</label>
+      <select id="audioDevice"></select>
+      <div class="current-val">Current: <span id="currentAudio">-</span></div>
+      <div class="row2">
+        <div>
+          <label>Sample Rate</label>
+          <input type="number" id="sampleRate" value="48000">
+        </div>
+        <div>
+          <label>Channels</label>
+          <input type="number" id="channels" value="2" min="1" max="2">
+        </div>
+      </div>
+      <label>Bitrate</label>
+      <input type="text" id="bitrate" value="128k">
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">Features</div>
+      <div class="features-grid">
+        <div class="feature-stack">
+          <div class="toggle-wrap" style="margin-bottom:12px;">
+            <label class="toggle">
+              <input type="checkbox" id="ledsEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>LED indicators</span>
+          </div>
+          <div class="toggle-wrap" style="margin-bottom:12px;">
+            <label class="toggle">
+              <input type="checkbox" id="motDebugEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>MOT slideshow debug</span>
+          </div>
+          <div class="toggle-wrap">
+            <label class="toggle">
+              <input type="checkbox" id="autoScanEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>DAB Autoscan on Start</span>
+          </div>
+        </div>
+        <div class="feature-stack">
+          <div class="toggle-wrap" style="margin-bottom:12px;">
+            <label class="toggle">
+              <input type="checkbox" id="antennaEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>Antenna switch</span>
+          </div>
+          <div class="ant-name-grid">
+            <div>
+              <label>ANT 1</label>
+              <input type="text" id="antName0" value="ANT 1" maxlength="16">
+            </div>
+            <div>
+              <label>ANT 2</label>
+              <input type="text" id="antName1" value="ANT 2" maxlength="16">
+            </div>
+          </div>
+        </div>
+        <div class="feature-stack">
+          <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:12px; align-items:flex-start;">
+            <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="dabEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>DAB receiver</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:12px;">
+              <div class="toggle-wrap">
+                <label class="toggle">
+                  <input type="checkbox" id="fmEnabled">
+                  <span class="toggle-slider"></span>
+                </label>
+                <span>FM receiver</span>
+              </div>
+              <div id="hdWrap" style="display:none;">
+                <div class="toggle-wrap">
+                  <label class="toggle">
+                    <input type="checkbox" id="hdEnabled">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <span>HD Radio</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ant-name-grid" style="margin-top:12px;">
+            <div>
+              <label>Seek RSSI thr</label>
+              <input type="number" id="fmSeekRssi" value="17" min="0" max="127">
+            </div>
+            <div>
+              <label>Seek SNR thr</label>
+              <input type="number" id="fmSeekSnr" value="3" min="0" max="127">
+            </div>
+          </div>
+          <label style="margin-top:10px;">RDS region</label>
+          <select id="rdsRegion">
+            <option value="rds">RDS (Europe / rest of world)</option>
+            <option value="rbds">RBDS (North America)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">UI Theme</div>
+      <label>Color theme</label>
+      <select id="uiTheme" onchange="previewTheme()"></select>
+      <div class="current-val">Theme applies immediately as preview; press Save Config to keep it.</div>
+      <label style="margin-top:12px;">Language</label>
+      <select id="uiLang"></select>
+      <div class="current-val">UI language (translations in /public/lang/*.json)</div>
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">Saved DAB Muxes</div>
+      <div class="current-val">Muxes stored from scanning. Delete removes a saved ensemble; a re-scan or tuning re-adds it.</div>
+      <div id="dabMuxList" style="margin-top:12px;">Loading…</div>
+      <button type="button" id="dabMuxClearAll" class="btn" style="margin-top:12px;background:transparent;border:1px solid var(--error);color:var(--error);">Delete all saved muxes</button>
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">Location</div>
+      <div class="row2">
+        <div>
+          <label>Latitude</label>
+          <input type="text" id="locLat" value="" onchange="locFieldsChanged()">
+        </div>
+        <div>
+          <label>Longitude</label>
+          <input type="text" id="locLon" value="" onchange="locFieldsChanged()">
+        </div>
+      </div>
+      <div id="locMap" style="height:320px; border:1px solid var(--border); border-radius:8px; margin-top:4px;"></div>
+      <div class="current-val">Click pe harta sau trage marker-ul pentru a seta pozitia receiverului. Se poate scrie si manual in campuri.</div>
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">Connected Clients</div>
+      <div class="client-toolbar">
+        <button class="btn btn-secondary" onclick="loadClients()">↻ Refresh</button>
+        <span id="clientsStatus" class="client-status">Loading...</span>
+      </div>
+      <div id="clientsList" class="client-list">
+        <div class="client-empty">Loading clients...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="action-row">
+    <button class="btn" onclick="saveConfig()">Save Config</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let currentConfig = {}
+
+async function init() {
+  await loadCurrentConfig()
+  await loadPorts()
+  await loadAudio()
+  await loadClients()
+  setInterval(loadClients, 5000)
+}
+
+function formatDuration(seconds) {
+  seconds = Math.max(0, Number(seconds) || 0)
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+  if (h) return \`\${h}h \${String(m).padStart(2, '0')}m\`
+  if (m) return \`\${m}m \${String(s).padStart(2, '0')}s\`
+  return \`\${s}s\`
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]))
+}
+
+async function loadClients() {
+  const status = document.getElementById('clientsStatus')
+  const list = document.getElementById('clientsList')
+  try {
+    const res = await fetch('/setup/clients', { cache: 'no-store' })
+    const snapshot = await res.json()
+    status.textContent = \`\${snapshot.groups.length} IP(s), \${snapshot.total} connection(s)\`
+    if (!snapshot.groups.length) {
+      list.innerHTML = '<div class="client-empty">No active clients</div>'
+      return
+    }
+    list.innerHTML = snapshot.groups.map(group => {
+      const pills = []
+      if (group.dataWs) pills.push(\`<span class="client-pill">UI \${group.dataWs}</span>\`)
+      if (group.audioWs) pills.push(\`<span class="client-pill audio">Audio \${group.audioWs}</span>\`)
+      if (group.stream) pills.push(\`<span class="client-pill stream">Stream \${group.stream}</span>\`)
+      return \`
+        <div class="client-row">
+          <div>
+            <div class="client-ip">\${escapeHtml(group.ip)}</div>
+            <div class="client-location">\${escapeHtml(group.location || 'Unknown')}</div>
+          </div>
+          <div class="client-meta">\${pills.join('')}</div>
+          <div class="client-time">connected \${formatDuration(group.connectedSeconds)}</div>
+        </div>\`
+    }).join('')
+  } catch (err) {
+    status.textContent = 'Failed to load clients'
+    list.innerHTML = '<div class="client-empty">Client list unavailable</div>'
+  }
+}
+
+async function loadCurrentConfig() {
+  const res = await fetch('/setup/config')
+  currentConfig = await res.json()
+  
+  document.getElementById('currentConfig').innerHTML = 
+    \`<div>Serial: <span>\${currentConfig.serial?.port || '-'}</span> @ <span>\${currentConfig.serial?.baudRate || '-'}</span> baud</div>
+     <div>Audio: <span>\${currentConfig.audio?.device || '-'}</span> · <span>MP3</span> <span>\${currentConfig.audio?.bitrate || '128k'}</span></div>\`
+
+  document.getElementById('currentPort').textContent = currentConfig.serial?.port || '-'
+  document.getElementById('currentAudio').textContent = currentConfig.audio?.device || '-'
+  document.getElementById('sampleRate').value = currentConfig.audio?.sampleRate || 48000
+  document.getElementById('channels').value = currentConfig.audio?.channels || 2
+  document.getElementById('bitrate').value = currentConfig.audio?.bitrate || '128k'
+  document.getElementById('locLat').value = (currentConfig.location?.lat ?? '')
+  document.getElementById('locLon').value = (currentConfig.location?.lon ?? '')
+  initLocMap()
+  locFieldsChanged()
+  document.getElementById('serverPort').value = currentConfig.server?.port || 3000
+  document.getElementById('serverName').value = currentConfig.server?.name || 'Si468X Webserver'
+  const ledsEl = document.getElementById('ledsEnabled')
+  ledsEl.checked = currentConfig.leds?.enabled === true
+  const fmEl = document.getElementById('fmEnabled')
+  document.getElementById('autoScanEnabled').checked = currentConfig.scan?.autoScanOnStart === true
+  if (currentConfig.chipType) {
+    document.getElementById('setupSubtitle').textContent = 'Your device uses a Si' + currentConfig.chipType + ' chip — settings saved to config.json'
+  }
+  document.getElementById('fmSeekRssi').value = currentConfig.fm?.seek?.rssiThreshold ?? 17
+  document.getElementById('fmSeekSnr').value = currentConfig.fm?.seek?.snrThreshold ?? 3
+  document.getElementById('rdsRegion').value = currentConfig.rds?.region === 'rbds' ? 'rbds' : 'rds'
+  // populeaza limbile disponibile (descopera /lang/*.json) si selecteaza-o pe cea din config
+  const langSel = document.getElementById('uiLang')
+  if (langSel && !langSel.options.length) {
+    const known = [['en','English'],['ro','Română'],['es','Español'],['it','Italiano'],['de','Deutsch'],['fr','Français']]
+    for (const [code, fallbackName] of known) {
+      try {
+        const r = await fetch('/lang/' + code + '.json', { cache: 'no-store' })
+        if (!r.ok) continue
+        const j = await r.json()
+        const o = document.createElement('option')
+        o.value = code; o.textContent = j._name || fallbackName
+        langSel.appendChild(o)
+      } catch {}
+    }
+    langSel.value = currentConfig.ui?.lang || 'en'
+  }
+  // populeaza temele si selecteaza-o pe cea din config
+  const themeSel = document.getElementById('uiTheme')
+  if (themeSel && typeof THEMES !== 'undefined' && !themeSel.options.length) {
+    Object.entries(THEMES).forEach(([id, t]) => {
+      const o = document.createElement('option'); o.value = id; o.textContent = t.name; themeSel.appendChild(o)
+    })
+  }
+  if (themeSel) themeSel.value = currentConfig.ui?.theme || localStorage.getItem('ui_theme') || 'cyan'
+  fmEl.checked = currentConfig.fm?.enabled !== false
+  const dabEl = document.getElementById('dabEnabled')
+  if (dabEl) dabEl.checked = currentConfig.dab?.enabled !== false
+  const hdWrap = document.getElementById('hdWrap')
+  const hdEl = document.getElementById('hdEnabled')
+  hdEl.checked = currentConfig.fm?.hd?.enabled === true
+  const hdCapable = currentConfig.chipType === 4688 || currentConfig.chipType === 4689
+  if (fmEl.checked && hdCapable) hdWrap.style.display = 'flex'
+
+  fmEl.addEventListener('change', async function() {
+    // nu lasa ambele moduri dezactivate
+    if (!this.checked && dabEl && !dabEl.checked) {
+      this.checked = true
+      alert('At least one receiver (DAB or FM) must stay enabled.')
+      return
+    }
+    hdWrap.style.display = (this.checked && hdCapable) ? 'flex' : 'none'
+    await fetch('/setup/fm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  if (dabEl) dabEl.addEventListener('change', async function() {
+    // nu lasa ambele moduri dezactivate
+    if (!this.checked && !fmEl.checked) {
+      this.checked = true
+      alert('At least one receiver (DAB or FM) must stay enabled.')
+      return
+    }
+    await fetch('/setup/dab', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  hdEl.addEventListener('change', async function() {
+    await fetch('/setup/fmhd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  const debugEl = document.getElementById('motDebugEnabled')
+  debugEl.checked = currentConfig.motDebug?.enabled === true
+  debugEl.addEventListener('change', async function() {
+    await fetch('/setup/motdebug', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  const antEl = document.getElementById('antennaEnabled')
+  antEl.checked = currentConfig.antenna?.enabled === true
+  document.getElementById('antName0').value = currentConfig.antenna?.names?.[0] || 'ANT 1'
+  document.getElementById('antName1').value = currentConfig.antenna?.names?.[1] || 'ANT 2'
+  antEl.addEventListener('change', async function() {
+    await fetch('/setup/antenna', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  ledsEl.addEventListener('change', async function() {
+    await fetch('/setup/leds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  loadDabMuxes()
+  const clearAllBtn = document.getElementById('dabMuxClearAll')
+  if (clearAllBtn) clearAllBtn.addEventListener('click', async function() {
+    if (!confirm('Delete ALL saved DAB muxes?')) return
+    await fetch('/setup/dab-mux-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ all: true })
+    })
+    loadDabMuxes()
+  })
+}
+
+async function loadDabMuxes() {
+  const box = document.getElementById('dabMuxList')
+  if (!box) return
+  try {
+    const r = await fetch('/setup/dab-mux-list')
+    const data = await r.json()
+    const muxes = data.muxes || []
+    if (muxes.length === 0) {
+      box.innerHTML = '<div class="current-val">No saved muxes.</div>'
+      return
+    }
+    box.innerHTML = muxes.map(m =>
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.08);">' +
+        '<span><strong>' + escapeHtmlSetup(m.channel) + '</strong> — ' + escapeHtmlSetup(m.ensembleName) +
+        ' <span style="opacity:0.6;">(' + m.serviceCount + ' services)</span></span>' +
+        '<button type="button" data-ch="' + m.ch + '" class="btn dab-mux-del" style="width:auto;background:transparent;border:1px solid var(--error);color:var(--error);padding:4px 12px;min-height:auto;">Delete</button>' +
+      '</div>'
+    ).join('')
+    box.querySelectorAll('.dab-mux-del').forEach(btn => {
+      btn.addEventListener('click', async function() {
+        const ch = parseInt(this.dataset.ch)
+        await fetch('/setup/dab-mux-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ch })
+        })
+        loadDabMuxes()
+      })
+    })
+  } catch(e) {
+    box.innerHTML = '<div class="current-val">Error loading muxes.</div>'
+  }
+}
+
+function escapeHtmlSetup(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]))
+}
+
+async function loadPorts() {
+  document.getElementById('portsStatus').textContent = 'Detecting...'
+  const res = await fetch('/setup/ports')
+  const ports = await res.json()
+  const sel = document.getElementById('serialPort')
+  sel.innerHTML = ''
+  
+  if (ports.length === 0) {
+    sel.innerHTML = '<option value="">No ports found</option>'
+    document.getElementById('portsStatus').textContent = 'No ports detected'
+    return
+  }
+
+  ports.forEach(p => {
+    const opt = document.createElement('option')
+    opt.value = p.path
+    // Text afisat mai prietenos: "Producator Produs (path)" daca avem info,
+    // altfel doar path-ul. Valoarea ramane path-ul real (folosit de server).
+    let label = p.path
+    // macOS nu expune productName prin serialport, doar VID/PID. Recunoastem
+    // device-ul nostru dupa VID 1209 + PID 468x (Si468X) si afisam nume frumos.
+    const vid = (p.vendorId || '').toLowerCase()
+    const pid = (p.productId || '').toLowerCase()
+    if (vid === '1209' && pid.startsWith('468')) {
+      label = 'Si468X Headless (' + p.path + ')'
+    } else if (p.productName && p.productName.trim()) {
+      label = p.productName.trim() + ' (' + p.path + ')'
+    }
+    opt.textContent = label
+    if (p.path === currentConfig.serial?.port) opt.selected = true
+    sel.appendChild(opt)
+  })
+  document.getElementById('portsStatus').textContent = \`\${ports.length} port(s) found\`
+}
+
+async function loadAudio() {
+  document.getElementById('audioStatus').textContent = 'Detecting...'
+  const res = await fetch('/setup/audio')
+  const devices = await res.json()
+  const sel = document.getElementById('audioDevice')
+  sel.innerHTML = ''
+
+  if (devices.length === 0) {
+    sel.innerHTML = '<option value="">No devices found</option>'
+    document.getElementById('audioStatus').textContent = 'No devices detected'
+    return
+  }
+
+  devices.forEach(d => {
+    const opt = document.createElement('option')
+    opt.value = d.id
+    opt.textContent = d.label || d.name
+    if (d.id === currentConfig.audio?.device || d.idPlug === currentConfig.audio?.device) opt.selected = true
+    sel.appendChild(opt)
+  })
+  document.getElementById('audioStatus').textContent = \`\${devices.length} device(s) found\`
+}
+
+async function saveConfig() {
+  const config = {
+    serial: {
+      port: document.getElementById('serialPort').value,
+      baudRate: currentConfig.serial?.baudRate || 1000000
+    },
+    audio: {
+      device: document.getElementById('audioDevice').value,
+      sampleRate: parseInt(document.getElementById('sampleRate').value),
+      channels: parseInt(document.getElementById('channels').value),
+      bitrate: document.getElementById('bitrate').value
+    },
+    server: {
+      name: document.getElementById('serverName').value.trim() || 'Si468X Webserver',
+      port: parseInt(document.getElementById('serverPort').value)
+    },
+    scan: { autoScanOnStart: document.getElementById('autoScanEnabled').checked },
+    leds: { enabled: document.getElementById('ledsEnabled').checked },
+    antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'] },
+    motDebug: { enabled: document.getElementById('motDebugEnabled').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 } },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, lang: document.getElementById('uiLang').value },
+	location:  { lat: parseFloat(document.getElementById('locLat').value) || 0, lon: parseFloat(document.getElementById('locLon').value) || 0 },
+    auth:      currentConfig.auth      || {},
+    lastState: currentConfig.lastState || {},
+    chipType:  currentConfig.chipType,
+  }
+
+  const res = await fetch('/setup/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config)
+  })
+
+  if (res.ok) {
+    showToast('Config saved. Restart the service to apply audio changes.', 'success')
+  } else {
+    showToast('Error saving config!', 'error')
+  }
+}
+
+let locMap = null
+let locMarker = null
+
+function initLocMap() {
+  if (locMap || typeof L === 'undefined' || !document.getElementById('locMap')) return
+  const lat = parseFloat(document.getElementById('locLat').value)
+  const lon = parseFloat(document.getElementById('locLon').value)
+  const startLat = isFinite(lat) && lat !== 0 ? lat : 45.75
+  const startLon = isFinite(lon) && lon !== 0 ? lon : 21.23
+  locMap = L.map('locMap').setView([startLat, startLon], 13)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(locMap)
+  locMarker = L.marker([startLat, startLon], { draggable: true }).addTo(locMap)
+  locMarker.on('dragend', () => {
+    const p = locMarker.getLatLng()
+    setLocFields(p.lat, p.lng)
+  })
+  locMap.on('click', (e) => {
+    locMarker.setLatLng(e.latlng)
+    setLocFields(e.latlng.lat, e.latlng.lng)
+  })
+  setTimeout(() => locMap.invalidateSize(), 200)
+}
+
+function setLocFields(lat, lon) {
+  document.getElementById('locLat').value = lat.toFixed(6)
+  document.getElementById('locLon').value = lon.toFixed(6)
+}
+
+function locFieldsChanged() {
+  if (!locMap || !locMarker) return
+  const lat = parseFloat(document.getElementById('locLat').value)
+  const lon = parseFloat(document.getElementById('locLon').value)
+  if (isFinite(lat) && isFinite(lon)) {
+    locMarker.setLatLng([lat, lon])
+    locMap.setView([lat, lon], locMap.getZoom())
+  }
+}
+
+function previewTheme() {
+  const id = document.getElementById('uiTheme').value
+  if (typeof applyTheme === 'function') applyTheme(id)
+}
+
+function showToast(msg, type) {
+  const t = document.getElementById('toast')
+  t.textContent = msg
+  t.className = 'toast show ' + type
+  setTimeout(() => t.className = 'toast', 3000)
+}
+
+init()
+</script>
+</body>
+</html>`
+
+
+const loginHTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SI468X Webserver — Login</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --bg:#080e14; --surface:#0d1821; --border:#1a2d42; --accent:#00d2ff; --text:#c8dce8; --muted:#4a6478; --error:#ff5252; }
+    body { background:var(--bg); color:var(--text); font-family:'JetBrains Mono',monospace; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; padding-left:max(20px,env(safe-area-inset-left)); padding-right:max(20px,env(safe-area-inset-right)); padding-bottom:max(20px,env(safe-area-inset-bottom)); -webkit-font-smoothing:antialiased; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:32px; width:100%; max-width:380px; }
+    h1 { font-size:20px; font-weight:700; color:#fff; margin-bottom:6px; }
+    h1 span { color:var(--accent); }
+    p { color:var(--muted); font-size:12px; margin-bottom:24px; }
+    label { display:block; font-size:11px; color:var(--muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:1px; }
+    input { width:100%; background:#111c27; border:1px solid var(--border); border-radius:6px; color:var(--text); font-family:'JetBrains Mono',monospace; font-size:13px; padding:10px 14px; min-height:44px; outline:none; margin-bottom:16px; }
+    input:focus { border-color:var(--accent); }
+    button { width:100%; background:var(--accent); color:#080e14; border:none; border-radius:6px; padding:12px; min-height:44px; font-size:13px; font-weight:700; cursor:pointer; text-transform:uppercase; letter-spacing:1px; }
+    @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
+    .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>Si468X <span>Setup</span></h1>
+  <p>Enter password to access setup</p>
+  <div class="err" id="err">Incorrect password</div>
+  <label>Password</label>
+  <input type="password" id="pw" onkeydown="if(event.key==='Enter')login()">
+  <button onclick="login()">Login</button>
+</div>
+<script>
+async function login() {
+  const pw = document.getElementById('pw').value
+  const res = await fetch('/setup/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw}) })
+  if (res.ok) { window.location.href = '/setup' }
+  else { document.getElementById('err').style.display = 'block' }
+}
+</script>
+</body>
+</html>`
+
+const firstRunHTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SI468X Webserver — First Run</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --bg:#080e14; --surface:#0d1821; --border:#1a2d42; --accent:#00d2ff; --text:#c8dce8; --muted:#4a6478; --error:#ff5252; --success:#00e676; }
+    body { background:var(--bg); color:var(--text); font-family:'JetBrains Mono',monospace; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; padding-left:max(20px,env(safe-area-inset-left)); padding-right:max(20px,env(safe-area-inset-right)); padding-bottom:max(20px,env(safe-area-inset-bottom)); -webkit-font-smoothing:antialiased; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:32px; width:100%; max-width:400px; }
+    h1 { font-size:20px; font-weight:700; color:#fff; margin-bottom:6px; }
+    h1 span { color:var(--accent); }
+    .badge { display:inline-block; background:rgba(0,230,118,0.1); border:1px solid rgba(0,230,118,0.3); color:var(--success); border-radius:4px; padding:2px 8px; font-size:10px; letter-spacing:1px; margin-bottom:16px; }
+    p { color:var(--muted); font-size:12px; margin-bottom:24px; line-height:1.6; }
+    label { display:block; font-size:11px; color:var(--muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:1px; }
+    input { width:100%; background:#111c27; border:1px solid var(--border); border-radius:6px; color:var(--text); font-family:'JetBrains Mono',monospace; font-size:13px; padding:10px 14px; min-height:44px; outline:none; margin-bottom:16px; }
+    input:focus { border-color:var(--accent); }
+    button { width:100%; background:var(--accent); color:#080e14; border:none; border-radius:6px; padding:12px; min-height:44px; font-size:13px; font-weight:700; cursor:pointer; text-transform:uppercase; letter-spacing:1px; }
+    @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
+    .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <div class="badge">FIRST RUN</div>
+  <h1>Si468X <span>Setup</span></h1>
+  <p>No password set. Create a password to secure access to the setup page.</p>
+  <div class="err" id="err">Passwords do not match</div>
+  <label>Password</label>
+  <input type="password" id="pw1" placeholder="Enter password">
+  <label>Confirm Password</label>
+  <input type="password" id="pw2" placeholder="Confirm password" onkeydown="if(event.key==='Enter')setPassword()">
+  <button onclick="setPassword()">Set Password & Continue</button>
+</div>
+<script>
+async function setPassword() {
+  const pw1 = document.getElementById('pw1').value
+  const pw2 = document.getElementById('pw2').value
+  if (!pw1 || pw1 !== pw2) { document.getElementById('err').style.display='block'; return }
+  const res = await fetch('/setup/first-run', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw1}) })
+  if (res.ok) { window.location.href = '/setup' }
+}
+</script>
+</body>
+</html>`
+
+function registerSetup(app) {
+  // First-run
+  app.get('/setup/first-run', (req, res) => {
+    if (readConfig().auth?.password) return res.redirect('/setup/login')
+    res.send(firstRunHTML)
+  })
+  app.post('/setup/first-run', express.json(), (req, res) => {
+    const { password } = req.body
+    if (!password) return res.status(400).json({ error: 'No password' })
+    const cfg = readConfig()
+    cfg.auth = { password }
+    saveConfig(cfg)
+    const token = generateToken()
+    activeSessions.set(token, Date.now())
+    res.setHeader('Set-Cookie', `setup_session=${token}; HttpOnly; Path=/; Max-Age=${SESSION_TTL / 1000}`)
+    res.json({ ok: true })
+  })
+
+  // Login
+  app.post('/setup/motdebug', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.motDebug = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      broadcast({ type: 'motDebugEnabled', data: !!req.body.enabled })
+      const { getPort } = require('./serial')
+      const p = getPort()
+      if (p && p.isOpen) p.write(`DEBUG=${req.body.enabled ? 1 : 0}\n`)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.post('/setup/antenna', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.antenna = { enabled: !!req.body.enabled, current: cfg.antenna?.current || 0, names: cfg.antenna?.names || ['ANT 1', 'ANT 2'] }
+      saveConfig(cfg)
+      broadcast({ type: 'antennaEnabled', data: !!req.body.enabled })
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.post('/setup/dab', requireAuth, express.json(), (req, res) => {
+    try {
+      const enabled = !!req.body.enabled
+      const cfg = readConfig()
+      cfg.dab = { ...cfg.dab, enabled }
+      saveConfig(cfg)
+      broadcast({ type: 'dabEnabled', data: enabled })
+      // Daca dezactivez DAB si device-ul e pe DAB -> comuta pe FM on-the-fly
+      if (!enabled && cfg.fm?.enabled !== false) {
+        try {
+          const { performModeSwitch } = require('./websocket')
+          performModeSwitch('fm')
+        } catch(e) {}
+      }
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // Sterge un mux DAB salvat (dupa index de canal) sau toate (all=true)
+  app.post('/setup/dab-mux-delete', requireAuth, express.json(), (req, res) => {
+    try {
+      const { state, saveScanResults, getScanResultsCompact, DAB_CHANNELS } = require('./state')
+      // Sterge datele mux-ului (ensemble + servicii) dar PASTREAZA bara de semnal
+      // din band scan (semnalul e o proprietate a frecventei masurate, nu a mux-ului).
+      const clearMux = (ch) => {
+        const r = state.scanResults[ch]
+        if (r && (r.signal || r.lock)) {
+          // pastram doar semnalul/lock; golim ensemble + servicii
+          state.scanResults[ch] = {
+            ch,
+            name: DAB_CHANNELS?.[ch]?.name || String(ch),
+            freq: DAB_CHANNELS?.[ch]?.freq,
+            signal: r.signal || 0,
+            lock: r.lock || false,
+            ensemble: null,
+            ensembleId: null,
+            services: []
+          }
+        } else {
+          state.scanResults[ch] = null
+        }
+      }
+      if (req.body.all === true) {
+        for (let i = 0; i < state.scanResults.length; i++) clearMux(i)
+      } else {
+        const ch = parseInt(req.body.ch)
+        if (isNaN(ch) || ch < 0 || ch >= state.scanResults.length)
+          return res.status(400).json({ error: 'invalid channel index' })
+        clearMux(ch)
+      }
+      saveScanResults()
+      broadcast({ type: 'scanResultsUpdated', data: getScanResultsCompact() })
+      res.json({ ok: true, scanResults: getScanResultsCompact() })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // Lista muxurilor DAB salvate (pt UI de management)
+  app.get('/setup/dab-mux-list', requireAuth, (req, res) => {
+    try {
+      const { getScanResultsCompact, DAB_CHANNELS } = require('./state')
+      const results = getScanResultsCompact()
+      const list = results.map((r, ch) => r ? {
+        ch,
+        channel: DAB_CHANNELS?.[ch]?.name || String(ch),
+        ensembleName: r.ensemble || r.ensembleName || '(unknown)',
+        ensembleId: r.ensembleId || '',
+        serviceCount: (r.services || []).length
+      } : null).filter(m => m && m.serviceCount > 0)
+      res.json({ ok: true, muxes: list })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.post('/setup/fm', requireAuth, express.json(), (req, res) => {
+    try {
+      const enabled = !!req.body.enabled
+      const cfg = readConfig()
+      cfg.fm = { ...cfg.fm, enabled }
+      saveConfig(cfg)
+      broadcast({ type: 'fmEnabled', data: enabled })
+      // Daca dezactivez FM si device-ul e pe FM -> comuta pe DAB on-the-fly
+      if (!enabled && cfg.dab?.enabled !== false) {
+        try {
+          const { performModeSwitch } = require('./websocket')
+          performModeSwitch('dab')
+        } catch(e) {}
+      }
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.post('/setup/fmhd', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.fm = { ...cfg.fm, hd: { enabled: !!req.body.enabled } }
+      saveConfig(cfg)
+      const { getPort } = require('./serial')
+      const p = getPort()
+      if (p && p.isOpen) p.write(`HDENABLE=${req.body.enabled ? 1 : 0}\n`)
+      broadcast({ type: 'hdRadioEnabled', data: !!req.body.enabled })
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.post('/setup/leds', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.leds = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      const { getPort } = require('./serial')
+      const p = getPort()
+      if (p && p.isOpen) p.write(`LEDS=${req.body.enabled ? 1 : 0}\n`)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  app.get('/setup/login', (req, res) => {
+    if (!readConfig().auth?.password) return res.redirect('/setup/first-run')
+    if (isValidSession(req)) return res.redirect('/setup')
+    res.send(loginHTML)
+  })
+  app.post('/setup/login', express.json(), (req, res) => {
+    const cfg = readConfig()
+    const { password } = req.body
+    if (!cfg.auth?.password || password !== cfg.auth.password) return res.status(401).json({ error: 'Wrong password' })
+    const token = generateToken()
+    activeSessions.set(token, Date.now())
+    res.setHeader('Set-Cookie', `setup_session=${token}; HttpOnly; Path=/; Max-Age=${SESSION_TTL / 1000}`)
+    res.json({ ok: true })
+  })
+
+  // Setup page - protejat
+  app.get('/setup', requireAuth, (req, res) => {
+    res.send(setupHTML)
+  })
+
+  // Get current config
+  app.get('/setup/config', requireAuth, (req, res) => {
+    res.json(readConfig())
+  })
+
+  // List serial ports
+  app.get('/setup/ports', requireAuth, async (req, res) => {
+    const ports = await getSerialPorts()
+    res.json(ports)
+  })
+
+  // List audio devices
+  app.get('/setup/audio', requireAuth, async (req, res) => {
+    const devices = await getAudioDevices()
+    res.json(devices)
+  })
+
+  // Active web/audio clients
+  app.get('/setup/clients', requireAuth, (req, res) => {
+    res.json(getClientSnapshot())
+  })
+
+  // Save config
+  app.post('/setup/save', requireAuth, express.json(), (req, res) => {
+    try {
+      const existing = readConfig()
+      saveConfig({ ...req.body, auth: existing.auth })
+      // Aplica LEDS imediat fara restart
+      try {
+        const { getPort } = require('./serial')
+        const p = getPort()
+        if (p && p.isOpen) p.write(`LEDS=${req.body.leds?.enabled ? 1 : 0}\n`)
+      } catch(e) {}
+      // Propaga tema si regiunea RDS catre toti clientii fara restart
+      try {
+        const { broadcast } = require('./websocket')
+        broadcast({ type: 'uiSettings', uiTheme: req.body.ui?.theme || 'cyan', rdsRegion: req.body.rds?.region || 'rds' })
+      } catch(e) {}
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+}
+
+module.exports = { registerSetup }
