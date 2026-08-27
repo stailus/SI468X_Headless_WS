@@ -39,5 +39,16 @@
   "theme": "Temă",
   "scan_wait": "Scanare în curs — vă rugăm așteptați",
   "epg_wait": "Descărcare EPG în curs — se pot selecta doar serviciile de pe muxul curent",
-  "scanning": "Se scanează..."
+  "scanning": "Se scanează...",
+  "audio_device": "Dispozitiv Audio",
+  "select_device": "Selectează dispozitivul",
+  "sample_rate": "Rată de Eșantionare",
+  "channels": "Canale",
+  "mp3_bitrate": "Bitrate MP3",
+  "aac_bitrate": "Bitrate AAC",
+  "default_codec": "Codec Implicit",
+  "codec_mp3": "MP3 (3LAS)",
+  "codec_aac": "AAC (MSE)",
+  "dual_encode": "Encodare duală (MP3 + AAC simultan)",
+  "dual_encode_hint": "Activează encodarea duală pentru compatibilitate cu browserele vechi care nu pot reda codecul implicit. Codecul implicit se aplică imediat noilor conexiuni. Schimbarea encodării duale necesită restartarea serverului."
 }

@@ -212,7 +212,7 @@ let audioWs = null
 let liveAudioPlayer = null
 let audioCodec = 'mp3'
 
-// connectAudioWs / connectNativeAudioStream -> mutate in audio.js
+// connectAudioWs / connect3lasAudioStream / connectMseAudioStream -> mutate in audio.js
 
 // ===== SIGNAL GRAPH =====
 let antennaEnabled = false

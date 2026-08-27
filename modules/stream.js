@@ -1,17 +1,22 @@
 const { info, warn } = require('./logger')
 const { ipFromReq, registerClient, touchClient, unregisterClient } = require('./clients')
+const { encoders, getEncodingInfo, resolveRequestedCodec } = require('./audio')
 
 // ================= HTTP AUDIO STREAM =================
+// /stream            -> codecul implicit din config
+// /stream?codec=mp3  -> flux MP3, daca e encodat (dual on sau implicit)
+// /stream?codec=aac  -> flux AAC, la fel; cererile indisponibile cad pe implicit
 
-module.exports = function registerStream(app, audioEmitter) {
+module.exports = function registerStream(app) {
   app.get('/stream', (req, res) => {
-    const { getAudioEncoding } = require('./audio')
-    const encoding = getAudioEncoding()
-    const contentType = encoding.codec === 'aac' ? 'audio/aac' : 'audio/mpeg'
+    let codec = null
+    try { codec = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
+    const encoding = getEncodingInfo(resolveRequestedCodec(codec))
+    const emitter = encoders[encoding.codec]
     const ip = ipFromReq(req)
     const clientId = registerClient('stream', req)
     res.writeHead(200, {
-      'Content-Type': contentType,
+      'Content-Type': encoding.contentType,
       'Transfer-Encoding': 'chunked',
       'Connection': 'keep-alive',
       'Cache-Control': 'no-cache, no-store',
@@ -22,7 +27,7 @@ module.exports = function registerStream(app, audioEmitter) {
       'Access-Control-Allow-Origin': '*',
     });
 
-    info(`[STREAM] Client connected: ${ip}`);
+    info(`[STREAM] Client connected (${encoding.codec.toUpperCase()}): ${ip}`);
 
     const onChunk = chunk => {
       if (res.writableLength > 256 * 1024) return;
@@ -30,12 +35,12 @@ module.exports = function registerStream(app, audioEmitter) {
       try { res.write(chunk) } catch(e) {}
     };
 
-    audioEmitter.on('chunk', onChunk);
+    emitter.on('chunk', onChunk);
 
     req.on('close', () => {
-      audioEmitter.off('chunk', onChunk);
+      emitter.off('chunk', onChunk);
       unregisterClient(clientId);
-      warn(`[STREAM] Client disconnected: ${ip}`);
+      warn(`[STREAM] Client disconnected (${encoding.codec.toUpperCase()}): ${ip}`);
     });
   });
 };

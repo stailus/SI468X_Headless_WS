@@ -53,7 +53,7 @@ app.get('/epg/logo/:sid', (req, res) => {
 initWebSocket(server)
 initSerial()
 startAudio()
-registerStream(app, require('./modules/audio').audioEmitter)
+registerStream(app)
 
 
 server.listen(config.server.port, () => {

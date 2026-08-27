@@ -39,5 +39,16 @@
   "theme": "Theme",
   "scan_wait": "Scan in progress — please wait",
   "epg_wait": "EPG grab in progress — only services on the current mux can be selected",
-  "scanning": "Scanning..."
+  "scanning": "Scanning...",
+  "audio_device": "Audio Device",
+  "select_device": "Select Device",
+  "sample_rate": "Sample Rate",
+  "channels": "Channels",
+  "mp3_bitrate": "MP3 Bitrate",
+  "aac_bitrate": "AAC Bitrate",
+  "default_codec": "Default Codec",
+  "codec_mp3": "MP3 (3LAS)",
+  "codec_aac": "AAC (MSE)",
+  "dual_encode": "Dual encode (MP3 + AAC simultaneously)",
+  "dual_encode_hint": "Enable dual encode to maintain compatibility with legacy browsers that cannot play the default codec. The default codec applies immediately to new connections. Toggling dual encode requires a server restart."
 }

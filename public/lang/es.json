@@ -39,5 +39,16 @@
   "theme": "Tema",
   "scan_wait": "Escaneo en curso — espere por favor",
   "epg_wait": "Descarga EPG en curso — solo se pueden seleccionar servicios del mux actual",
-  "scanning": "Escaneando..."
+  "scanning": "Escaneando...",
+  "audio_device": "Dispositivo de Audio",
+  "select_device": "Seleccionar dispositivo",
+  "sample_rate": "Frecuencia de Muestreo",
+  "channels": "Canales",
+  "mp3_bitrate": "Bitrate MP3",
+  "aac_bitrate": "Bitrate AAC",
+  "default_codec": "Códec Predeterminado",
+  "codec_mp3": "MP3 (3LAS)",
+  "codec_aac": "AAC (MSE)",
+  "dual_encode": "Codificación dual (MP3 + AAC simultáneamente)",
+  "dual_encode_hint": "Activa la codificación dual para mantener la compatibilidad con navegadores antiguos que no pueden reproducir el códec predeterminado. El códec predeterminado se aplica de inmediato a las nuevas conexiones. Cambiar la codificación dual requiere reiniciar el servidor."
 }

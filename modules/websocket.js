@@ -7,7 +7,7 @@ function readConfig() { try { return JSON.parse(fs.readFileSync(CONFIG_PATH, 'ut
 const { state, getScanResultsCompact } = require('./state')
 let config = {}
 try { config = require('../config.json') } catch (e) {}
-const { audioEmitter } = require('./audio')
+const { encoders, resolveRequestedCodec } = require('./audio')
 const { info, warn } = require('./logger')
 const { getLastState, saveLastState } = require('./laststate')
 const { ipFromReq, registerClient, touchClient, unregisterClient } = require('./clients')
@@ -242,7 +242,7 @@ function initWebSocket(server) {
       wssData.handleUpgrade(request, socket, head, ws => {
         wssData.emit('connection', ws, request)
       })
-    } else if (request.url === '/audio-ws') {
+    } else if (request.url === '/audio-ws' || request.url.startsWith('/audio-ws?')) {
       wssAudio.handleUpgrade(request, socket, head, ws => {
         wssAudio.emit('connection', ws, request)
       })
@@ -268,13 +268,18 @@ function initWebSocket(server) {
     info(`WS audio connected (${ip})`)
 
     const cfg = readConfig()
-    ws.send(JSON.stringify({ type: 'fallback', data: cfg.audio?.codec === 'aac' ? 'aac' : 'mp3' }))
+    const defaultCodec = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'
+    let wanted = null
+    try { wanted = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
+    wanted = resolveRequestedCodec(wanted)
+    ws.send(JSON.stringify({ type: 'fallback', data: wanted }))
+    info(`WS audio codec: ${wanted} (default ${defaultCodec})`)
 
     // Coalesces encoder chunks into ~[FLUSH_MS] writes to reduce WS message overhead.
     // If the client can't keep up (bufferedAmount grows), chunks are dropped, but the
     // client is notified once via a {type:'gap'} text frame so it can resync cleanly
     // instead of decoding a stream with holes (which causes glitches).
-    const FLUSH_MS = 50
+    const FLUSH_MS = 30
     const MAX_BACKLOG = 256 * 1024
     let pending = []
     let pendingBytes = 0
@@ -304,11 +309,11 @@ function initWebSocket(server) {
       pendingBytes += chunk.length
     }
 
-    audioEmitter.on('chunk', onChunk)
+    encoders[wanted].on('chunk', onChunk)
 
     ws.on('close', () => {
       clearInterval(flushTimer)
-      audioEmitter.off('chunk', onChunk)
+      encoders[wanted].off('chunk', onChunk)
       unregisterClient(clientId)
       warn(`WS audio disconnected (${ip})`)
     })
@@ -356,7 +361,7 @@ function initWebSocket(server) {
       dabEnabled:      cfg.dab?.enabled !== false,
       location:        cfg.location || { lat: 0, lon: 0 },
       audioCodec:      cfg.audio?.codec === 'aac' ? 'aac' : 'mp3',
-      audioBitrate:    cfg.audio?.bitrate || (cfg.audio?.codec === 'aac' ? '128k' : '320k'),
+      audioBitrate:    (() => { const dc = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'; return cfg.audio?.[dc + 'Bitrate'] || cfg.audio?.bitrate || (dc === 'aac' ? '128k' : '320k') })(),
       // FM
       mode:      state.mode    || 'dab',
       fmFreq:    state.fmFreq  || null,

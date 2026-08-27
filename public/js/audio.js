@@ -16,18 +16,50 @@ function handleAudioControlMessage(data) {
   if (typeof data !== 'string') return
   let msg = null
   try { msg = JSON.parse(data) } catch (e) { return }
-  if (msg && msg.type === 'gap') {
+  if (!msg) return
+  if (msg.type === 'gap') {
     liveAudioPlayer?.HandleStreamGap?.()
+    return
+  }
+  if (msg.type === 'fallback' && msg.data && msg.data !== window._expectedAudioCodec) {
+    console.warn('Server granted codec', msg.data, 'but client expected', window._expectedAudioCodec)
+    switchAudioTo(msg.data)
+  }
+}
+
+function switchAudioTo(codec) {
+  const sock = audioWs ? audioWs.Socket : null
+  audioWs = null
+  liveAudioPlayer = null
+  if (sock) { try { sock.close() } catch(e) {} }
+  if (!isPlaying) return
+  if (codec === 'aac' && typeof AacMsePlayer !== 'undefined' && AacMsePlayer.isSupported()) {
+    connectMseAudioStream()
+    return
+  }
+  if (codec === 'mp3') {
+    connect3lasAudioStream()
+    return
+  }
+  if (!switchAudioTo._warned) {
+    switchAudioTo._warned = true
+    alert('The server streams AAC but this browser cannot play it.')
   }
 }
 
 function connectAudioWs() {
-  if (audioCodec === 'aac') {
-    connectNativeAudioStream()
+  const mseAvailable = typeof AacMsePlayer !== 'undefined' && AacMsePlayer.isSupported()
+  if (audioCodec === 'aac' && mseAvailable) {
+    connectMseAudioStream()
     return
   }
+  connect3lasAudioStream()
+}
+
+function connect3lasAudioStream() {
+  window._expectedAudioCodec = 'mp3'
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsUrl = `${proto}//${location.host}/audio-ws`
+  const wsUrl = `${proto}//${location.host}/audio-ws?codec=mp3`
   try {
     closeStaleAudio()
     const logger = { Log: (msg) => { console.log('3LAS:', msg) } }
@@ -64,7 +96,11 @@ function connectAudioWs() {
         }
         liveAudioPlayer?.OnSocketDataReady?.(data)
       },
-      () => { if (isPlaying) setTimeout(connectAudioWs, 1000) }
+      () => {
+        liveAudioPlayer?.Stop?.()
+        if (isPlaying && !liveAudioPlayer) return
+        if (isPlaying) setTimeout(connect3lasAudioStream, 1000)
+      }
     )
 
     audioWs = wsClient
@@ -73,18 +109,55 @@ function connectAudioWs() {
   }
 }
 
-function connectNativeAudioStream() {
+function connectMseAudioStream() {
+  window._expectedAudioCodec = 'aac'
   try {
-    audio.pause()
-    audio.src = `/stream?t=${Date.now()}`
-    audio.preload = 'none'
-    audio.volume = parseInt(document.getElementById('pcVolValue').textContent) / 100
-    audio.muted = isMuted
-    audio.play().catch(err => console.warn('native audio play failed', err))
+    const logger = { Log: (msg) => { console.log('AAC-MSE:', msg) } }
+    liveAudioPlayer = new AacMsePlayer(logger)
+
+    liveAudioPlayer.onPlaying = () => { mseAudioFailures = 0 }
+    liveAudioPlayer.onFatal = () => {
+      if (audioWs) { try { audioWs.Socket.close() } catch(e) {} audioWs = null }
+      liveAudioPlayer = null
+      if (++mseAudioFailures >= 3) {
+        console.warn('AAC-MSE: repeated failures, falling back to MP3 player')
+        mseAudioFailures = 0
+        if (isPlaying) connect3lasAudioStream()
+        return
+      }
+      if (isPlaying) setTimeout(connectMseAudioStream, 500)
+    }
+
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const wsUrl = `${proto}//${location.host}/audio-ws?codec=aac`
+    const wsClient = new WebSocketClient(
+      logger,
+      wsUrl,
+      (e) => { console.log('ws error', e) },
+      () => {
+        liveAudioPlayer?.Init()
+      },
+      (data) => {
+        if (!(data instanceof ArrayBuffer)) {
+          handleAudioControlMessage(data)
+          return
+        }
+        liveAudioPlayer?.OnSocketDataReady?.(data)
+      },
+      () => {
+        liveAudioPlayer?.Stop?.()
+        if (isPlaying && !liveAudioPlayer) return
+        if (isPlaying) setTimeout(connectMseAudioStream, 1000)
+      }
+    )
+
+    audioWs = wsClient
   } catch(e) {
-    alert('Audio error AAC: ' + e.message)
+    alert('Error: ' + e.message)
   }
 }
+
+let mseAudioFailures = 0
 
 function togglePlay() {
   isPlaying = !isPlaying

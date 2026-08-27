@@ -39,5 +39,16 @@
   "theme": "",
   "scan_wait": "",
   "epg_wait": "",
-  "scanning": ""
+  "scanning": "",
+  "audio_device": "",
+  "select_device": "",
+  "sample_rate": "",
+  "channels": "",
+  "mp3_bitrate": "",
+  "aac_bitrate": "",
+  "default_codec": "",
+  "codec_mp3": "",
+  "codec_aac": "",
+  "dual_encode": "",
+  "dual_encode_hint": ""
 }

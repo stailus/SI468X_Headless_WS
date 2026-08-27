@@ -1,0 +1,11 @@
+node_modules/
+
+# Runtime state & caches
+data/
+*.log
+
+# Local device configuration (may contain the setup password at runtime)
+config.json
+
+# Archive snapshots
+*.zip

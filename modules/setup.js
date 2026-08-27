@@ -154,6 +154,7 @@ const setupHTML = `<!DOCTYPE html>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/js/themes.js"></script>
+  <script src="/js/i18n.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;800&display=swap');
 
@@ -699,26 +700,47 @@ const setupHTML = `<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <div class="card-title">Audio Device</div>
+      <div class="card-title" data-i18n="audio_device">Audio Device</div>
       <div class="refresh-btn">
         <button class="btn btn-secondary" onclick="loadAudio()">↻ Refresh</button>
         <span id="audioStatus" style="font-size:11px; color:var(--muted); margin-left:8px;"></span>
       </div>
-      <label>Select Device</label>
+      <label data-i18n="select_device">Select Device</label>
       <select id="audioDevice"></select>
       <div class="current-val">Current: <span id="currentAudio">-</span></div>
       <div class="row2">
         <div>
-          <label>Sample Rate</label>
+          <label data-i18n="sample_rate">Sample Rate</label>
           <input type="number" id="sampleRate" value="48000">
         </div>
         <div>
-          <label>Channels</label>
+          <label data-i18n="channels">Channels</label>
           <input type="number" id="channels" value="2" min="1" max="2">
         </div>
       </div>
-      <label>Bitrate</label>
-      <input type="text" id="bitrate" value="128k">
+      <div class="row2">
+        <div>
+          <label data-i18n="mp3_bitrate">MP3 Bitrate</label>
+          <input type="text" id="bitrateMp3" value="320k">
+        </div>
+        <div>
+          <label data-i18n="aac_bitrate">AAC Bitrate</label>
+          <input type="text" id="bitrateAac" value="128k">
+        </div>
+      </div>
+      <label data-i18n="default_codec">Default Codec</label>
+      <select id="audioCodec">
+        <option value="mp3" data-i18n="codec_mp3">MP3 (3LAS)</option>
+        <option value="aac" data-i18n="codec_aac">AAC (MSE)</option>
+      </select>
+      <div class="toggle-wrap" style="margin-top:12px;">
+        <label class="toggle">
+          <input type="checkbox" id="dualEncode">
+          <span class="toggle-slider"></span>
+        </label>
+        <span data-i18n="dual_encode">Dual encode (MP3 + AAC simultaneously)</span>
+      </div>
+      <p style="font-size:11px; color:var(--muted); margin-top:8px;" data-i18n="dual_encode_hint">Enable dual encode to maintain compatibility with legacy browsers that cannot play the default codec. The default codec applies immediately to new connections. Toggling dual encode requires a server restart.</p>
     </div>
 
     <div class="card card-full">
@@ -932,15 +954,19 @@ async function loadCurrentConfig() {
   const res = await fetch('/setup/config')
   currentConfig = await res.json()
   
+  if (typeof I18N !== 'undefined') await I18N.init(currentConfig.ui?.lang || 'en')
   document.getElementById('currentConfig').innerHTML = 
     \`<div>Serial: <span>\${currentConfig.serial?.port || '-'}</span> @ <span>\${currentConfig.serial?.baudRate || '-'}</span> baud</div>
-     <div>Audio: <span>\${currentConfig.audio?.device || '-'}</span> · <span>MP3</span> <span>\${currentConfig.audio?.bitrate || '128k'}</span></div>\`
+     <div>Audio: <span>\${currentConfig.audio?.device || '-'}</span> · <span>\${currentConfig.audio?.codec === 'aac' ? 'AAC' : 'MP3'}</span> <span>\${currentConfig.audio?.codec === 'aac' ? (currentConfig.audio?.aacBitrate || currentConfig.audio?.bitrate || '128k') : (currentConfig.audio?.mp3Bitrate || currentConfig.audio?.bitrate || '320k')}</span></div>\`
 
   document.getElementById('currentPort').textContent = currentConfig.serial?.port || '-'
   document.getElementById('currentAudio').textContent = currentConfig.audio?.device || '-'
   document.getElementById('sampleRate').value = currentConfig.audio?.sampleRate || 48000
   document.getElementById('channels').value = currentConfig.audio?.channels || 2
-  document.getElementById('bitrate').value = currentConfig.audio?.bitrate || '128k'
+  document.getElementById('bitrateMp3').value = currentConfig.audio?.mp3Bitrate || currentConfig.audio?.bitrate || '320k'
+  document.getElementById('bitrateAac').value = currentConfig.audio?.aacBitrate || currentConfig.audio?.bitrate || '128k'
+  document.getElementById('audioCodec').value = currentConfig.audio?.codec === 'aac' ? 'aac' : 'mp3'
+  document.getElementById('dualEncode').checked = currentConfig.audio?.dualEncode === true
   document.getElementById('locLat').value = (currentConfig.location?.lat ?? '')
   document.getElementById('locLon').value = (currentConfig.location?.lon ?? '')
   initLocMap()
@@ -972,6 +998,7 @@ async function loadCurrentConfig() {
       } catch {}
     }
     langSel.value = currentConfig.ui?.lang || 'en'
+    langSel.addEventListener('change', () => { if (typeof I18N !== 'undefined') I18N.set(langSel.value, false) })
   }
   // populeaza temele si selecteaza-o pe cea din config
   const themeSel = document.getElementById('uiTheme')
@@ -1177,7 +1204,11 @@ async function saveConfig() {
       device: document.getElementById('audioDevice').value,
       sampleRate: parseInt(document.getElementById('sampleRate').value),
       channels: parseInt(document.getElementById('channels').value),
-      bitrate: document.getElementById('bitrate').value
+      mp3Bitrate: document.getElementById('bitrateMp3').value || '320k',
+      aacBitrate: document.getElementById('bitrateAac').value || '128k',
+      bitrate: (document.getElementById('audioCodec').value === 'aac' ? document.getElementById('bitrateAac') : document.getElementById('bitrateMp3')).value,
+      codec: document.getElementById('audioCodec').value === 'aac' ? 'aac' : 'mp3',
+      dualEncode: document.getElementById('dualEncode').checked
     },
     server: {
       name: document.getElementById('serverName').value.trim() || 'Si468X Webserver',
@@ -1286,6 +1317,12 @@ const loginHTML = `<!DOCTYPE html>
     @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
     .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
   </style>
+  <script src="/js/themes.js"></script>
+  <script>
+    let _t = null
+    try { _t = localStorage.getItem('ui_theme') } catch (e) {}
+    applyThemeVarsOnly(_t || '__UI_THEME__')
+  </script>
 </head>
 <body>
 <div class="card">
@@ -1329,6 +1366,12 @@ const firstRunHTML = `<!DOCTYPE html>
     @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
     .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
   </style>
+  <script src="/js/themes.js"></script>
+  <script>
+    let _t = null
+    try { _t = localStorage.getItem('ui_theme') } catch (e) {}
+    applyThemeVarsOnly(_t || '__UI_THEME__')
+  </script>
 </head>
 <body>
 <div class="card">
@@ -1358,7 +1401,7 @@ function registerSetup(app) {
   // First-run
   app.get('/setup/first-run', (req, res) => {
     if (readConfig().auth?.password) return res.redirect('/setup/login')
-    res.send(firstRunHTML)
+    res.send(firstRunHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan'))
   })
   app.post('/setup/first-run', express.json(), (req, res) => {
     const { password } = req.body
@@ -1530,7 +1573,7 @@ function registerSetup(app) {
   app.get('/setup/login', (req, res) => {
     if (!readConfig().auth?.password) return res.redirect('/setup/first-run')
     if (isValidSession(req)) return res.redirect('/setup')
-    res.send(loginHTML)
+    res.send(loginHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan'))
   })
   app.post('/setup/login', express.json(), (req, res) => {
     const cfg = readConfig()
