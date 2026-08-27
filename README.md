@@ -50,7 +50,7 @@ On first run, if `config.json` has no password set, the browser will be automati
 ```
 
 - `audio.codec` — default codec for new connections (`mp3` or `aac`)
-- `audio.dualEncode` — when enabled (recommended), **both MP3 and AAC are encoded simultaneously** (single ffmpeg process, two outputs). This keeps every browser on its best format; toggling it requires a server restart. When disabled, only the default codec is encoded.
+- `audio.dualEncode` — when enabled (recommended), both MP3 and AAC are encoded simultaneously (single ffmpeg process, two outputs). This keeps every browser on its best format; toggling it requires a server restart. When disabled, only the default codec is encoded.
 - `audio.mp3Bitrate` / `audio.aacBitrate` — per-codec bitrates (legacy `audio.bitrate` is kept as a fallback)
 
 > **Note:** `baudRate` is fixed at `1000000` and cannot be changed from the UI.
@@ -59,7 +59,7 @@ On first run, if `config.json` has no password set, the browser will be automati
 
 ## Setup (`/setup`)
 
-The setup page allows configuring serial port, audio device, sample rate, channels, **MP3/AAC bitrates, default codec and the dual-encode toggle**, HTTP server port, UI theme/language, and hardware features (LEDs, antenna, DAB/FM, RDS, location).
+The setup page allows configuring serial port, audio device, sample rate, channels, MP3/AAC bitrates, default codec and the dual-encode toggle, HTTP server port, UI theme/language, and hardware features (LEDs, antenna, DAB/FM, RDS, location).
 
 - **First run** — if no password exists, you are redirected to `/setup/first-run` to set one
 - **Subsequent access** — `/setup` requires authentication; session is valid for 4 hours
@@ -81,15 +81,6 @@ Live audio from the receiver's sound output is captured and encoded in real time
 - **Single or dual encoding** — one ffmpeg process can encode MP3 and AAC in parallel to separate pipes (pipe:3 / pipe:4), so one capture feeds both streams
 - **Per-client negotiation** — browsers request `?codec=`; MSE-capable browsers receive AAC when the default is AAC, otherwise MP3/3LAS; unsupported requests fall back to the configured default. The server's `fallback` reply tells the client the granted codec.
 - **Low-latency tuning** — AAC target buffer ~400 ms with proportional speed-steering (±1.5 %), 30 ms WebSocket coalescing, 100 ms DirectShow capture buffer, fragmented MP4 for MSE. MP3 via 3LAS uses its own drift correction and resync.
-- **Direct HTTP streams** — also available for external players:
-
-```bash
-vlc --network-caching=200 "http://<server-ip>:3000/stream?codec=aac"
-vlc "http://<server-ip>:3000/stream?codec=mp3"
-vlc "http://<server-ip>:3000/stream"            # default codec
-```
-
-Reduce VLC's *Network caching* (Preferences → Input/Codecs) to 200–300 ms on LAN for lowest latency.
 
 Compatibil cu Chrome, Firefox, Safari (inclusiv iPhone); legacy browsers without MSE receive MP3 when dual encode is enabled.
 
@@ -99,7 +90,7 @@ Compatibil cu Chrome, Firefox, Safari (inclusiv iPhone); legacy browsers without
 
 UI translations live in `public/lang/*.json` (`_template.json` as a starting point). The setup page auto-discovers available languages and lets you preview them live. Currently shipped:
 
-- English (`en`), Română (`ro`), Español (`es`), **Italiano (`it`)**
+- English (`en`), Română (`ro`), Español (`es`), Italiano (`it`)
 
 Contributions for additional languages are welcome.
 
