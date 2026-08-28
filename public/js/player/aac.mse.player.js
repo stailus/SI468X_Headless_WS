@@ -55,7 +55,6 @@ function AacMsePlayer(logger) {
   this.playingReported = false;
   this.fatalTriggered = false;
   this.elementErrorBound = null;
-  this.usingSrcObject = false;
 }
 
 AacMsePlayer.CODEC_STRING = 'audio/mp4; codecs="mp4a.40.2"';
@@ -371,12 +370,22 @@ AacMsePlayer.prototype.attachSource = function () {
   var MS = window.ManagedMediaSource || window.MediaSource;
   this.mediaSource = new MS();
 
-  if (window.ManagedMediaSource && this.mediaSource instanceof window.ManagedMediaSource) {
-    this.usingSrcObject = true;
-    this.element.srcObject = this.mediaSource;
+  if (this.objectUrl) { try { URL.revokeObjectURL(this.objectUrl); } catch (e) {} this.objectUrl = null; }
+
+  // Required for MMS to start the audio session and produce output.
+  if ('disableRemotePlayback' in this.element) {
+    this.element.disableRemotePlayback = true;
+  }
+
+  // ManagedMediaSource requires srcObject (Apple); fall back to blob URL for classic MSE.
+  if (window.ManagedMediaSource && 'srcObject' in this.element) {
+    try {
+      this.element.srcObject = this.mediaSource;
+    } catch (e) {
+      this.objectUrl = URL.createObjectURL(this.mediaSource);
+      this.element.src = this.objectUrl;
+    }
   } else {
-    this.usingSrcObject = false;
-    if (this.objectUrl) { try { URL.revokeObjectURL(this.objectUrl); } catch (e) {} }
     this.objectUrl = URL.createObjectURL(this.mediaSource);
     this.element.src = this.objectUrl;
   }
@@ -429,9 +438,6 @@ AacMsePlayer.prototype.Init = function () {
   this.element.volume = this._volume;
   if ('preservesPitch' in this.element) this.element.preservesPitch = true;
   else if ('webkitPreservesPitch' in this.element) this.element.webkitPreservesPitch = true;
-  if (window.ManagedMediaSource) {
-    try { this.element.disableRemotePlayback = true; } catch (e) {}
-  }
   this.element.playbackRate = 1;
   this.lastTelemetryAt = Date.now();
   this.lastTelemetryLatency = -1;
@@ -463,12 +469,9 @@ AacMsePlayer.prototype.Stop = function () {
   try { if (this.mediaSource && this.mediaSource.readyState === 'open') this.mediaSource.endOfStream(); } catch (e) {}
   try { this.element.pause(); } catch (e) {}
   try { this.element.playbackRate = 1; } catch (e) {}
-  if (this.usingSrcObject) {
-    try { this.element.srcObject = null; } catch (e) {}
-  } else {
-    try { this.element.removeAttribute('src'); this.element.load(); } catch (e) {}
-    if (this.objectUrl) { try { URL.revokeObjectURL(this.objectUrl); } catch (e) {} this.objectUrl = null; }
-  }
+  try { if ('srcObject' in this.element) this.element.srcObject = null; } catch (e) {}
+  try { this.element.removeAttribute('src'); this.element.load(); } catch (e) {}
+  if (this.objectUrl) { try { URL.revokeObjectURL(this.objectUrl); } catch (e) {} this.objectUrl = null; }
   this.sourceBuffer = null;
   this.mediaSource = null;
   this.playbackStarted = false;

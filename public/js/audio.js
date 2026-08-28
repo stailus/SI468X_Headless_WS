@@ -168,6 +168,14 @@ function togglePlay() {
     if (isAppleiOS && 'audioSession' in navigator) {
       navigator.audioSession.type = "playback"
     }
+    // Consume the user gesture now so Safari allows later play() from setInterval.
+    if (isAppleiOS) {
+      try {
+        audio.muted = false
+        const kick = audio.play()
+        if (kick && kick.catch) kick.catch(() => {})
+      } catch (e) {}
+    }
     connectAudioWs()
   } else {
     pcControls.classList.remove('pc-playing-state')
