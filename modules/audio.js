@@ -60,9 +60,9 @@ function getEncodingInfo(codec) {
   }
 }
 
-function outputArgs(codec) {
+function outputArgs(codec, fd) {
   return ['-map', '0:a', ...getEncodingInfo(codec).ffmpegArgs,
-          '-flush_packets', '1', `pipe:${codec === 'aac' ? 4 : 3}`]
+          '-flush_packets', '1', `pipe:${fd}`]
 }
 
 let audioRunning = false
@@ -83,13 +83,16 @@ function startAudio() {
   let ffmpeg = null
 
   const outputs = []
-  for (const c of active) outputs.push(...outputArgs(c))
-  // fd-ul unui pipe:N corespunde indexului din stdio; folosim mereu fd3 pentru
-  // prima iesire activa si fd4 pentru a doua (doar in mod dual).
+  // fd-ul unui pipe:N corespunde indexului din stdio: fd3 este mereu PRIMA
+  // iesire activa, fd4 a doua (doar in mod dual). Maparea e pozitionala, nu
+  // pe codec — altfel AAC-only scria pe pipe:4 inexistent si ffmpeg iesea
+  // instant (loop de restart). Aceeasi mapare e folosita mai jos la citire.
   const fdToCodec = {}
-  active.forEach((c, i) => { fdToCodec[i + 3] = c })
-  const stdio = ['pipe', 'ignore', 'pipe', 'pipe']
-  if (dual) stdio.push('pipe')
+  active.forEach((c, i) => {
+    outputs.push(...outputArgs(c, i + 3))
+    fdToCodec[i + 3] = c
+  })
+  const stdio = ['pipe', 'ignore', 'pipe', ...active.map(() => 'pipe')]
 
   if (process.platform === 'win32') {
     ffmpeg = spawn(FFMPEG_BIN, [
@@ -161,12 +164,19 @@ function startAudio() {
     const codecName = fdToCodec[fd]
     if (ffmpeg.stdio[fd]) ffmpeg.stdio[fd].on('data', chunk => emitters[codecName].emit('chunk', chunk))
   }
-  ffmpeg.stderr.on('data', () => {})
+  // Draineaza stderr (altfel ffmpeg se blocheaza la buffer plin) dar pastraza
+  // coada ca sa arate cauza reala in warn-ul de restart in loc de un simplu
+  // "ffmpeg closed".
+  let stderrTail = ''
+  ffmpeg.stderr.on('data', d => {
+    stderrTail = (stderrTail + d.toString()).slice(-400)
+  })
 
   function cleanup(reason) {
     if (!audioRunning) return
     audioRunning = false
-    warn(`Audio stopped (${reason}), restarting in 2s...`)
+    const detail = stderrTail.trim().split('\n').pop()
+    warn(`Audio stopped (${reason}${detail ? `: ${detail}` : ''}), restarting in 2s...`)
     try { if (arecord) arecord.kill('SIGKILL') } catch(e) {}
     try { ffmpeg.kill('SIGKILL') } catch(e) {}
     setTimeout(startAudio, 2000)
