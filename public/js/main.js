@@ -367,6 +367,10 @@ function handleMessage(msg) {
         }
         document.title = msg.serverName
       }
+      if (msg.build) {
+        const badge = document.getElementById('buildBadge')
+        if (badge) { badge.textContent = 'v' + msg.build; badge.style.display = 'block' }
+      }
       if (msg.uiTheme) { window._serverDefaultTheme = msg.uiTheme; if (typeof applyTheme === 'function' && !localStorage.getItem('ui_theme')) applyTheme(msg.uiTheme) }
       if (msg.rdsRegion && typeof setRdsRegion === 'function') setRdsRegion(msg.rdsRegion)
       populateTuneDropdown(msg.tune !== null && msg.tune !== undefined ? String(msg.tune) : null)

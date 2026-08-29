@@ -17,6 +17,15 @@ const { getClientSnapshot } = require('./clients')
 
 const CONFIG_PATH = path.join(__dirname, '../config.json')
 
+const APP_VERSION = require('../package.json').version
+const APP_BUILD_DATE = require('../package.json').buildDate || ''
+const REPO_URL = 'https://github.com/stailus/SI468X_Headless_WS'
+const FOOTER_HTML = `<span>Created by stailus &amp; antonioag95</span>
+  <a class="gh-link" href="${REPO_URL}" target="_blank" rel="noopener" title="GitHub — SI468X_Headless_WS" aria-label="GitHub repository">
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.18-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.54 1.1.21 1.92.18 2.12.51.56.82 1.27.82 2.15 0 3.06-1.86 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+  </a>
+  <span>Build v${APP_VERSION}${APP_BUILD_DATE ? ' [' + APP_BUILD_DATE + ']' : ''}</span>`
+
 function broadcast(msg) {
   try { require('./websocket').broadcast(msg) } catch(e) {}
 }
@@ -544,6 +553,27 @@ const setupHTML = `<!DOCTYPE html>
       white-space: nowrap;
     }
 
+    .setup-footer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 28px;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.5px;
+      flex-wrap: wrap;
+    }
+
+    .setup-footer .gh-link {
+      display: inline-flex;
+      align-items: center;
+      color: var(--muted);
+      transition: color 0.2s;
+    }
+
+    .setup-footer .gh-link:hover { color: var(--accent); }
+
     @media (max-width: 700px) {
       body {
         align-items: stretch;
@@ -883,6 +913,8 @@ const setupHTML = `<!DOCTYPE html>
   <div class="action-row">
     <button class="btn" onclick="saveConfig()">Save Config</button>
   </div>
+
+  <div class="setup-footer">${FOOTER_HTML}</div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -1316,6 +1348,9 @@ const loginHTML = `<!DOCTYPE html>
     button { width:100%; background:var(--accent); color:#080e14; border:none; border-radius:6px; padding:12px; min-height:44px; font-size:13px; font-weight:700; cursor:pointer; text-transform:uppercase; letter-spacing:1px; }
     @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
     .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
+    .setup-footer { display:flex; align-items:center; justify-content:center; gap:8px; margin-top:18px; font-size:10px; color:var(--muted); letter-spacing:0.5px; flex-wrap:wrap; }
+    .setup-footer .gh-link { display:inline-flex; align-items:center; color:var(--muted); transition:color 0.2s; }
+    .setup-footer .gh-link:hover { color:var(--accent); }
   </style>
   <script src="/js/themes.js"></script>
   <script>
@@ -1332,6 +1367,7 @@ const loginHTML = `<!DOCTYPE html>
   <label>Password</label>
   <input type="password" id="pw" onkeydown="if(event.key==='Enter')login()">
   <button onclick="login()">Login</button>
+  <div class="setup-footer">${FOOTER_HTML}</div>
 </div>
 <script>
 async function login() {
@@ -1365,6 +1401,9 @@ const firstRunHTML = `<!DOCTYPE html>
     button { width:100%; background:var(--accent); color:#080e14; border:none; border-radius:6px; padding:12px; min-height:44px; font-size:13px; font-weight:700; cursor:pointer; text-transform:uppercase; letter-spacing:1px; }
     @media (max-width:420px) { .card { padding:24px; } h1 { font-size:19px; } p { line-height:1.45; } }
     .err { color:var(--error); font-size:12px; margin-bottom:14px; display:none; }
+    .setup-footer { display:flex; align-items:center; justify-content:center; gap:8px; margin-top:18px; font-size:10px; color:var(--muted); letter-spacing:0.5px; flex-wrap:wrap; }
+    .setup-footer .gh-link { display:inline-flex; align-items:center; color:var(--muted); transition:color 0.2s; }
+    .setup-footer .gh-link:hover { color:var(--accent); }
   </style>
   <script src="/js/themes.js"></script>
   <script>
@@ -1384,6 +1423,7 @@ const firstRunHTML = `<!DOCTYPE html>
   <label>Confirm Password</label>
   <input type="password" id="pw2" placeholder="Confirm password" onkeydown="if(event.key==='Enter')setPassword()">
   <button onclick="setPassword()">Set Password & Continue</button>
+  <div class="setup-footer">${FOOTER_HTML}</div>
 </div>
 <script>
 async function setPassword() {

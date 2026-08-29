@@ -80,6 +80,19 @@ body::before {
   font-weight: 400;
 }
 
+.build-badge {
+  position: absolute;
+  left: 24px;
+  bottom: 3px;
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 1px;
+  color: var(--muted);
+  pointer-events: none;
+  user-select: none;
+}
+
 .header-status {
   display: flex;
   align-items: center;
@@ -1156,6 +1169,13 @@ input[disabled] {
 
   .header-logo span {
     display: none;
+  }
+
+  .build-badge {
+    left: 10px;
+    bottom: 2px;
+    font-size: 8px;
+    letter-spacing: 0.5px;
   }
 
   .header-controls {

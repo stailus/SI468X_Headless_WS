@@ -12,6 +12,8 @@ const { info, warn } = require('./logger')
 const { getLastState, saveLastState } = require('./laststate')
 const { ipFromReq, registerClient, touchClient, unregisterClient } = require('./clients')
 
+const APP_VERSION = require('../package.json').version
+
 let wssData = null
 let wssAudio = null
 let wssRds   = null
@@ -350,6 +352,7 @@ function initWebSocket(server) {
       rdsRegion:       config.rds?.region || 'rds',
       uiTheme:         config.ui?.theme || 'cyan',
       serverName:      cfg.server?.name || 'Si468X Webserver',
+      build:           APP_VERSION,
       uiLang:          cfg.ui?.lang || "en",
       shortNames:      cfg.shortNames?.enabled === true,
       scanResults:     getScanResultsCompact(),
