@@ -1,7 +1,8 @@
 const { SerialPort } = require('serialport')
 const { ReadlineParser } = require('@serialport/parser-readline')
 const fs = require('fs')
-const config = require('../config.json')
+let config = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {}, motDebug: {}, dab: {}, fm: { hd: {}, seek: {} }, rds: {}, ui: {}, location: {}, auth: {}, lastState: {} }
+try { config = require('../config.json') } catch (e) {}
 const { state, DAB_CHANNELS, AUDIO_MODES, getScanResultsCompact, saveScanResults } = require('./state')
 
 // Restaureaza ultimul FM bandscan la pornire

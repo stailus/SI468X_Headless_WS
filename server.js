@@ -1,7 +1,8 @@
 const express = require('express')
 const http = require('http')
 const fs = require('fs')
-const config = require('./config.json')
+const CONFIG_DEFAULTS = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {}, motDebug: {}, dab: {}, fm: { hd: {}, seek: {} }, rds: {}, ui: {}, location: {}, auth: {}, lastState: {} }
+const config = (() => { try { return require('./config.json') } catch(e) { return CONFIG_DEFAULTS } })()
 const { registerSetup } = require('./modules/setup')
 const registerStream = require('./modules/stream')
 const { initWebSocket } = require('./modules/websocket')
@@ -56,6 +57,7 @@ startAudio()
 registerStream(app)
 
 
-server.listen(config.server.port, () => {
-  info(`[INFO] Server running on http://localhost:${config.server.port}`)
+const PORT = config.server?.port || 3000
+server.listen(PORT, () => {
+  info(`[INFO] Server running on http://localhost:${PORT}`)
 })

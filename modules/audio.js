@@ -1,6 +1,7 @@
 const { spawn } = require('child_process')
 const { EventEmitter } = require('events')
-const config = require('../config.json')
+let config = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {}, motDebug: {}, dab: {}, fm: { hd: {}, seek: {} }, rds: {}, ui: {}, location: {}, auth: {}, lastState: {} }
+try { config = require('../config.json') } catch (e) {}
 const { info, warn, error } = require('./logger')
 
 // Calea catre binarul ffmpeg: foloseste ffmpeg-static daca e instalat (binar
