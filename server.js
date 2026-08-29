@@ -10,6 +10,7 @@ const { initSerial } = require('./modules/serial')
 const { startAudio } = require('./modules/audio')
 const { info, warn } = require('./modules/logger')
 const { registerEpg } = require('./modules/epg')
+const { registerMediaSession } = require('./modules/mediasession')
 
 const app = express()
 const server = http.createServer(app)
@@ -25,6 +26,7 @@ app.use((req, res, next) => {
 
 registerSetup(app)
 registerEpg(app)
+registerMediaSession(app)
 app.use(express.static('public', {
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.js') || filePath.endsWith('.css')) {
