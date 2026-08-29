@@ -7,6 +7,7 @@
   let lastArtworkKey = '';
   let currentArtwork = null;
   let artworkBuildInProgress = false;
+  let artworkFailureDelay = 0;
   let updateTimer = null;
 
   function cleanText(value) {
@@ -221,8 +222,6 @@
   async function prepareArtwork(state) {
     if (artworkBuildInProgress || state.artworkKey === lastArtworkKey) return;
     artworkBuildInProgress = true;
-    lastArtworkKey = state.artworkKey;
-
     try {
       let image = null;
       const sourceIsGeneratedText = state.mode === 'fm' && state.sourceImage.startsWith('data:image/svg+xml') && state.logoPi;
@@ -237,14 +236,32 @@
       const images = image
         ? renderArtworkFromImage(image, state.title)
         : renderArtworkFromText(state.title, state.artist);
-      const name = `${state.mode}-${usefulText(state.logoPi) || usefulText(state.title) || 'station'}-stable5`;
+      // Numele doar identifica postul: serverul adauga hash-ul de continut in
+      // numele fisierelor, deci fiecare artwork nou primeste URL-uri noi si
+      // browserul (Chrome inclusiv) le reincarca — altfel pointerul ramane pe
+      // imaginea veche de la acelasi URL.
+      const name = `${state.mode}-${usefulText(state.logoPi) || usefulText(state.title) || 'station'}-stable6`;
       currentArtwork = await uploadArtwork(name, images);
+      artworkFailureDelay = 0;
+      // Cheia se marcheaza doar dupa un upload reusit — pe esec se reia
+      // incercarea la urmatorul update (cu backoff), nu ramanem pe placeholder.
+      lastArtworkKey = state.artworkKey;
       update(true);
     } catch (err) {
       console.warn('Media Session artwork failed:', err);
       currentArtwork = null;
+      lastArtworkKey = '';
+      artworkFailureDelay = artworkFailureDelay ? Math.min(artworkFailureDelay * 2, 60000) : 10000;
+      window.setTimeout(() => scheduleUpdate(false), artworkFailureDelay);
     } finally {
       artworkBuildInProgress = false;
+      // O imagine MOT noua poate fi ajuns in timpul build-ului curent
+      // (cheia ei a fost ignorata de gardul in-progress): prelucreaz-o
+      // imediat, nu astepta urmatorul eveniment DOM.
+      if (lastArtworkKey === state.artworkKey) {
+        const latest = buildState();
+        if (latest.artworkKey !== lastArtworkKey) prepareArtwork(latest);
+      }
     }
   }
 
