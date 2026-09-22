@@ -1018,14 +1018,15 @@ async function loadCurrentConfig() {
   // populeaza limbile disponibile (descopera /lang/*.json) si selecteaza-o pe cea din config
   const langSel = document.getElementById('uiLang')
   if (langSel && !langSel.options.length) {
-    const known = [['en','English'],['ro','Română'],['es','Español'],['it','Italiano'],['de','Deutsch'],['fr','Français']]
-    for (const [code, fallbackName] of known) {
+    let codes = []
+    try { codes = await (await fetch('/lang')).json() } catch {}
+    for (const code of codes) {
       try {
         const r = await fetch('/lang/' + code + '.json', { cache: 'no-store' })
         if (!r.ok) continue
         const j = await r.json()
         const o = document.createElement('option')
-        o.value = code; o.textContent = j._name || fallbackName
+        o.value = code; o.textContent = j._name || code
         langSel.appendChild(o)
       } catch {}
     }
@@ -1438,6 +1439,15 @@ async function setPassword() {
 </html>`
 
 function registerSetup(app) {
+  app.get('/lang', (req, res) => {
+    try {
+      const dir = path.join(__dirname, '../public/lang')
+      const codes = fs.readdirSync(dir)
+        .filter(f => f.endsWith('.json') && !f.startsWith('_'))
+        .map(f => f.replace(/\.json$/, ''))
+      res.json(codes)
+    } catch { res.json(['en']) }
+  })
   // First-run
   app.get('/setup/first-run', (req, res) => {
     if (readConfig().auth?.password) return res.redirect('/setup/login')
