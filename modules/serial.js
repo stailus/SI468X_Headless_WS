@@ -383,14 +383,16 @@ function initSerial() {
 	  const codecBitrate = { 0: 96, 1: 96, 2: 40, 3: 144, 10: 36, 13: 96 }
 	  state.hdBitrate = codecBitrate[state.hdCodec] || 0
 
-	  // daca am pierdut semnalul digital, curatam arta si resetam programul
+	  // daca am pierdut semnalul digital, curatam arta si resetam programul.
+	  // hdSigList NU se sterge aici: e lista de programe a frecventei curente,
+	  // iar FW nu retrimite $SIG= la re-achizitie. Se goleste doar la schimbarea
+	  // frecventei (*TUNE= in FM).
 	  if (wasDigital && !newDigital) {
 	    state.hdArt = null
 	    state.hdLogo64 = null
 	    state.hdTitle = ''
 	    state.hdArtist = ''
 	    state.hdCurrentProgram = 0
-	    state.hdSigList = {}
 	    broadcast({ type: 'hdArtClear' })
 	    broadcast({ type: 'hdProgram', data: 0 })
 	    broadcast({ type: 'hdPSD', data: { title: '', artist: '' } })
@@ -539,6 +541,7 @@ function initSerial() {
       if (state.mode === 'fm') {
         state.fmFreq = parseInt(newTune)
         state.fmFreqTs = Date.now()
+        state.hdSigList = {} // frecventa noua -> lista de programe HD a celei vechi nu mai e valida
         rdsClear() // reseteaza decodorul RDS — altfel campurile neschimbate (MS, PS...) nu se mai reemit pe noua statie
         broadcastRdsRaw('RESET-------#\n') // '#' rupe merge-ul regex-ului RDSExpert intre liniute si grupul urmator
         broadcast({ type: 'fmFreq', data: state.fmFreq })

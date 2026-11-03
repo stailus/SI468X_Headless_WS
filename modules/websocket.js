@@ -148,6 +148,7 @@ function clearFmUiState() {
   state.hdTitle = ''
   state.hdArtist = ''
   state.hdCurrentProgram = 0
+  state.hdSigList = {}
   state.hdArt = null
   state.hdLogo64 = null
 }

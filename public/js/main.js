@@ -458,10 +458,13 @@ function handleMessage(msg) {
 	  if (msg.hdCurrentProgram !== undefined) hdActiveProgram = msg.hdCurrentProgram
 	  if (msg.hdAudAcq !== undefined) hdAudAcq = msg.hdAudAcq
 	  if (msg.hdDigital !== undefined) hdDigital = msg.hdDigital
-	  if (msg.hdSubs !== undefined) updateHDStatus({
-	    logo: msg.hdLogo, acq: msg.hdAcq, digital: msg.hdDigital,
-	    audAcq: msg.hdAudAcq, cdnr: msg.hdCdnr, subs: msg.hdSubs
-	  })
+	  if (msg.hdSubs !== undefined) {
+	    hdLastStatus = {
+	      logo: msg.hdLogo, acq: msg.hdAcq, digital: msg.hdDigital,
+	      audAcq: msg.hdAudAcq, cdnr: msg.hdCdnr, subs: msg.hdSubs
+	    }
+	    updateHDStatus(hdLastStatus)
+	  }
 	  if (msg.hdTitle !== undefined || msg.hdArtist !== undefined) {
 	    hdCurrentTitle  = msg.hdTitle  || ''
 	    hdCurrentArtist = msg.hdArtist || ''
@@ -910,6 +913,9 @@ function handleMessage(msg) {
 	  updateHDStatus(msg.data)
 	  if (!wasDigital && hdDigital) {
 	    setHDTextBox(true)
+	    // re-achizitie: FW nu retrimite $SIG=, deci titlul mare "HDn – nume"
+	    // trebuie refacut aici din lista pastrata (altfel ramane PS-ul RDS)
+	    updateSubchannel()
 	  } else if (wasDigital && !hdDigital) {
 	    setHDTextBox(false)
 	  }

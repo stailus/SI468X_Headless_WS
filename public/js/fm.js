@@ -229,6 +229,14 @@ function fmTune() {
 }
 
 function fmStep(delta) {
+  // RBDS (America de Nord): grila de 200 kHz, doar zecimale impare (87.5, 87.7 ... 107.9)
+  if (typeof RDS_REGION !== 'undefined' && RDS_REGION === 'rbds') {
+    let khz = fmFreqKHz + delta * 100
+    if ((khz / 100) % 2 === 0) khz += delta * 100 // a picat pe zecimala para -> inca un pas
+    khz = Math.max(87500, Math.min(107900, khz))
+    if (khz !== fmFreqKHz) tuneFmTo(khz)
+    return
+  }
   tuneFmTo(fmFreqKHz + delta * 100)
 }
 
