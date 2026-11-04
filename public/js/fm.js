@@ -80,19 +80,59 @@ function applyFmStationPreset(khz) {
   return true
 }
 
+const ARTWORK_FONT = 'Arial, Helvetica, sans-serif'
+let _artworkCtx = null
+function measureArtworkText(text, size) {
+  try {
+    if (!_artworkCtx) _artworkCtx = document.createElement('canvas').getContext('2d')
+    _artworkCtx.font = `800 ${size}px ${ARTWORK_FONT}`
+    return _artworkCtx.measureText(text).width
+  } catch (e) {
+    return text.length * size * 0.6
+  }
+}
+
+// Greedy word-wrap: cel mai mare font (75 -> 40) la care textul incape in maxLines
+function layoutArtworkTitle(text, maxW, maxLines) {
+  const words = String(text).split(/\s+/).filter(Boolean)
+  const wrap = size => {
+    const lines = []
+    let cur = ''
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w
+      if (cur && measureArtworkText(test, size) > maxW) { lines.push(cur); cur = w }
+      else cur = test
+    }
+    if (cur) lines.push(cur)
+    return lines
+  }
+  for (let size = 75; size >= 40; size -= 5) {
+    const lines = wrap(size)
+    if (lines.length <= maxLines && lines.every(l => measureArtworkText(l, size) <= maxW)) return { size, lines }
+  }
+  const lines = wrap(40)
+  if (lines.length > maxLines) lines.splice(maxLines - 1, lines.length, lines.slice(maxLines - 1).join(' '))
+  return { size: 40, lines }
+}
+
 function buildFmTextArtwork(label, sublabel) {
   const title = usefulArtworkText(label) || 'FM'
   const detail = usefulArtworkText(sublabel)
   const escape = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   const safeTitle = escape(title)
   const safeDetail = escape(detail)
-  const parts = safeTitle.split(/\s+/)
-  const first = parts.length > 1 ? parts.slice(0, -1).join(' ') : safeTitle
-  const second = parts.length > 1 ? parts[parts.length - 1] : ''
-  const main = second
-    ? `<text x="256" y="232" text-anchor="middle" font-size="75" font-weight="800" fill="#fff">${first}</text><text x="256" y="328" text-anchor="middle" font-size="75" font-weight="900" fill="#fff">${second}</text>`
-    : `<text x="256" y="282" text-anchor="middle" font-size="75" font-weight="900" fill="#fff">${first}</text>`
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111b"/><stop offset="1" stop-color="#102133"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><rect x="28" y="28" width="456" height="456" rx="36" fill="none" stroke="${themeColor('--accent','#00d2ff')}" stroke-opacity=".45" stroke-width="4"/><text x="256" y="96" text-anchor="middle" font-size="42" font-weight="800" letter-spacing="9" fill="${themeColor('--accent','#00d2ff')}">FM</text>${main}${safeDetail ? `<text x="256" y="438" text-anchor="middle" font-size="34" font-weight="700" fill="#8aa1b5">${safeDetail}</text>` : ''}</svg>`
+  // Titlul se imparte pe max 3 randuri si fontul scade pana incape in 400px.
+  // Un cuvant care tot nu incape la fontul minim e comprimat cu textLength.
+  const MAX_W = 400
+  const { size, lines } = layoutArtworkTitle(title, MAX_W, 3)
+  const lh = Math.round(size * 1.12)
+  const top = 272 - (lines.length * lh) / 2
+  const main = lines.map((ln, i) => {
+    const w = measureArtworkText(ln, size)
+    const fit = w > MAX_W ? ` textLength="${MAX_W}" lengthAdjust="spacingAndGlyphs"` : ''
+    return `<text x="256" y="${Math.round(top + lh * i + size * 0.8)}" text-anchor="middle" font-size="${size}" font-weight="800" fill="#fff"${fit}>${escape(ln)}</text>`
+  }).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" font-family="${ARTWORK_FONT}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111b"/><stop offset="1" stop-color="#102133"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><rect x="28" y="28" width="456" height="456" rx="36" fill="none" stroke="${themeColor('--accent','#00d2ff')}" stroke-opacity=".45" stroke-width="4"/><text x="256" y="96" text-anchor="middle" font-size="42" font-weight="800" letter-spacing="9" fill="${themeColor('--accent','#00d2ff')}">FM</text>${main}${safeDetail ? `<text x="256" y="438" text-anchor="middle" font-size="34" font-weight="700" fill="#8aa1b5">${safeDetail}</text>` : ''}</svg>`
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 

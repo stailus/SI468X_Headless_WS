@@ -87,6 +87,14 @@ let collectingBase64 = false
 let epgPktCount = 0;
 let epgStartTime = 0;
 
+// Decodare linie seriala citita ca latin1: ASCII trece direct; daca bytes-ii
+// formeaza UTF-8 valid -> UTF-8; altfel raman Latin-1 (deja corecti ca string).
+const _utf8Strict = new TextDecoder('utf-8', { fatal: true })
+function decodeSerialLine(raw) {
+  if (!/[\x80-\xFF]/.test(raw)) return raw
+  try { return _utf8Strict.decode(Buffer.from(raw, 'latin1')) } catch (e) { return raw }
+}
+
 function getServiceType(id) {
   const svc = state.servicesList.find(s => s.id === String(id))
   return svc ? svc.type : null
@@ -134,7 +142,11 @@ function initSerial() {
   setWsPort(port)
   initRds()
 
-  const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }))
+  // Citim liniile ca latin1 (1 byte = 1 caracter, nimic nu se pierde) si decodam
+  // noi: UTF-8 valid ramane UTF-8, altfel textul e tratat ca ISO-8859-1.
+  // HD Radio PSD/SIG vin in Latin-1 (ex. 0xE1 = 'á'); citite direct ca UTF-8
+  // deveneau '�' (semnul intrebarii in romb).
+  const parser = port.pipe(new ReadlineParser({ delimiter: '\n', encoding: 'latin1' }))
 
   port.on('open', () => {
     info(`Port Serial ${port.path} opened`)
@@ -215,7 +227,7 @@ function initSerial() {
   port.on('close', () => warn(`Port Serial ${port.path} closed`))
 
   parser.on('data', raw => {
-    const line = raw.trim()
+    const line = decodeSerialLine(raw).trim()
     if (!line) return
     // ===== LOG RAW SERIAL (diagnostic phantom mux) =====
     // Scriem in serial.log fiecare linie de pe serial, cu timestamp si canalul curent.
@@ -228,7 +240,7 @@ function initSerial() {
     const isEpgRaw = line.startsWith('$EPGRAW=')
     if (!line.startsWith('$S=') && !line.startsWith('$R=') && !isEpgRaw &&
         (!isSlideshow || SERIAL_LOG_TO_FILE_SLIDESHOW)) {
-      logSerial(`tune=${state.tune} | ${line}`)
+      logSerial(`${state.mode === 'fm' ? 'fm=' + state.fmFreq : 'tune=' + state.tune} | ${line}`)
     }
     // ===== END LOG RAW =====
 	//if (!line.startsWith('$S=') && !line.startsWith('$R=') && !line.startsWith('$DBG=')) console.log('[SERIAL]', line)
@@ -348,6 +360,23 @@ function initSerial() {
       broadcast({ type: 'hdPSD', data: { title, artist } })
       return
     }
+
+	// $HD=PROG=n — FW anunta programul HD efectiv redat (ex. revine singur pe HD1
+	// cand programul cerut nu poate fi decodat). Sincronizam UI-ul cu cipul.
+	if (line.startsWith('$HD=')) {
+	  const m = line.match(/PROG=(\d+)/)
+	  if (m) {
+	    const prog = parseInt(m[1])
+	    if (prog >= 0 && prog <= 7 && prog !== state.hdCurrentProgram) {
+	      state.hdCurrentProgram = prog
+	      state.hdArt = null
+	      state.hdLogo64 = null
+	      broadcast({ type: 'hdProgram', data: prog })
+	      broadcast({ type: 'hdArtClear' })
+	    }
+	  }
+	  return
+	}
 
 	if (line.startsWith('$H=')) {
 	  const obj = {}
