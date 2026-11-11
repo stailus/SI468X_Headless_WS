@@ -22,4 +22,16 @@ function saveLastState(patch) {
   saveConfig(cfg)
 }
 
-module.exports = { getLastState, saveLastState }
+// De-emfaza implicita dupa regiunea RDS: RBDS (America de Nord) = 75us, altfel 50us
+function defaultDeemph(cfg) {
+  return (cfg || loadConfig()).rds?.region === 'rbds' ? 75 : 50
+}
+
+// De-emfaza efectiva: alegerea salvata (inclusiv 0 = OFF) sau implicitul regiunii
+function getDeemph() {
+  const cfg = loadConfig()
+  const v = cfg.lastState?.deemph
+  return [0, 50, 75].includes(v) ? v : defaultDeemph(cfg)
+}
+
+module.exports = { getLastState, saveLastState, getDeemph, defaultDeemph }

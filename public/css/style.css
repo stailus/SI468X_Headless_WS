@@ -1033,6 +1033,43 @@ input[disabled] {
 .svc-fav-star:hover { transform: scale(1.25); }
 .svc-fav-star.active { color: #f5c518; }
 
+/* Coloana dreapta FM (AF List + Favorites): fiecare lista face scroll in panoul ei */
+.fm-side-panel { display: flex; flex-direction: column; min-height: 0; }
+.fm-side-list { margin-top: 8px; overflow-y: auto; min-height: 0; max-height: 270px; }
+@media (min-width: 1001px) {
+  /* coloana nu mai dicteaza inaltimea randului: ia inaltimea coloanelor stanga/centru */
+  .layout.fm-mode #fmSideCol { height: 0; min-height: 100%; }
+  #fmAfPanel  { flex: 0 1 auto; max-height: 40%; }
+  #fmFavPanel { flex: 1 1 0; }
+  #fmSideCol .fm-side-list { flex: 1 1 auto; max-height: none; }
+}
+
+/* Alerta de urgenta HD Radio */
+.hd-alert {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin-top: 12px; padding: 10px 14px;
+  border: 1px solid #d64545; border-radius: 3px;
+  background: rgba(214, 69, 69, 0.14);
+}
+.hd-alert-icon { color: #ff6b6b; font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+.hd-alert-body { flex: 1; min-width: 0; }
+.hd-alert-title { color: #ff6b6b; font-size: 9px; letter-spacing: 2px; margin-bottom: 3px; }
+.hd-alert-text {
+  color: var(--text); font-size: 14px; line-height: 1.35; word-break: break-word;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.hd-alert-close { cursor: pointer; color: var(--text-dim); font-size: 13px; flex-shrink: 0; padding: 2px; }
+.hd-alert-close:hover { color: #ff6b6b; }
+
+/* Favorite FM */
+.fm-fav-star { cursor: pointer; font-size: 20px; }
+.fm-fav-item { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 6px 8px; }
+.fm-fav-item.active { background: rgba(var(--accent-rgb),0.1); }
+.fm-fav-freq { flex-shrink: 0; min-width: 44px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.fm-fav-del { flex-shrink: 0; color: var(--text-dim); font-size: 12px; padding: 0 2px; opacity: 0.6; }
+.fm-fav-del:hover { color: #ff6b6b; opacity: 1; }
+.fm-fav-empty { color: var(--text-dim); font-size: 12px; padding: 6px 8px; opacity: 0.7; }
+
 .svc-search-bar {
   display: flex;
   align-items: center;
@@ -1117,11 +1154,34 @@ input[disabled] {
   flex: 1;
 }
 
+/* textul lung nu are voie sa latesca coloana (layout-ul e fit-content):
+   contribuie cu 0 la latime, apoi se intinde la 100% si face wrap (max 3 randuri) */
+#fmRT, #hdSubchannelName {
+  width: 0;
+  min-width: 100%;
+}
+
 #fmRT {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
+}
+
+/* RT prea lung pentru un rand: scroll in bucla (setFmRtText / _fmRtFit in hd.js) */
+#fmRT .rt-marquee {
+  display: inline-block;
+  overflow: visible;
+  animation-name: rtMarquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+#fmRT .rt-marquee::after {
+  content: attr(data-text);
+  padding-left: 40px;
+}
+@keyframes rtMarquee {
+  0%, 15%   { transform: translateX(0); }
+  85%, 100% { transform: translateX(calc(-1 * var(--shift))); }
 }
 
 #fmStereoBadge, #fmMonoText, #fmPTYBadge, #fmMSVal {
@@ -1631,7 +1691,6 @@ input[disabled] {
   }
 
   .layout.fm-mode #fmRT {
-    -webkit-line-clamp: 2;
     font-size: 20px;
     color: #aebdcb;
   }

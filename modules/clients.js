@@ -32,6 +32,7 @@ function registerClient(type, reqOrIp, meta = {}) {
     connectedAt: now,
     lastSeenAt: now,
     userAgent: meta.userAgent || (typeof reqOrIp === 'object' ? reqOrIp?.headers?.['user-agent'] : '') || '',
+    codec: meta.codec || null,
   })
   return id
 }
@@ -67,6 +68,8 @@ function getClientSnapshot() {
         stream: 0,
         firstConnectedAt: client.connectedAt,
         userAgents: [],
+        audioCodecs: {},
+        streamCodecs: {},
       })
     }
     const group = byIp.get(client.ip)
@@ -74,6 +77,10 @@ function getClientSnapshot() {
     if (client.type === 'data-ws') group.dataWs++
     if (client.type === 'audio-ws') group.audioWs++
     if (client.type === 'stream') group.stream++
+    if (client.codec) {
+      const bucket = client.type === 'audio-ws' ? group.audioCodecs : client.type === 'stream' ? group.streamCodecs : null
+      if (bucket) bucket[client.codec] = (bucket[client.codec] || 0) + 1
+    }
     group.firstConnectedAt = Math.min(group.firstConnectedAt, client.connectedAt)
     if (client.userAgent && !group.userAgents.includes(client.userAgent)) group.userAgents.push(client.userAgent)
   }

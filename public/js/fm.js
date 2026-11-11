@@ -207,6 +207,7 @@ function updateFmFreqDisplay(khz) {
   if (headerTune && currentMode === 'fm') headerTune.textContent = `${mhz} MHz`
   updateFmdxLink()
   setFmFallbackArtwork()
+  updateFmFavUI()
 }
 
 function setFmSeekStatus(status) {
@@ -340,3 +341,88 @@ function fmTuneAF(mhz) {
   const khz = Math.round(parseFloat(mhz) * 10) * 100
   tuneFmTo(khz)
 }
+
+
+// ── Favorite FM (localStorage, per browser — ca la DAB) ──────────────────────
+// Se salveaza doar frecventa (+ numele vazut): HD2/HD3 nu au fallback analog,
+// iar HD1 cade singur pe analog cand semnalul e slab.
+function getFmFavs() {
+  try {
+    const v = JSON.parse(localStorage.getItem('fmFavs') || '[]')
+    return Array.isArray(v) ? v.filter(f => f && Number.isFinite(f.khz)) : []
+  } catch { return [] }
+}
+
+function saveFmFavs(favs) {
+  try { localStorage.setItem('fmFavs', JSON.stringify(favs)) } catch {}
+}
+
+function currentFmFavName() {
+  if (typeof hdDigital !== 'undefined' && hdDigital && typeof hdSigList !== 'undefined' && hdSigList[1]) return hdSigList[1]
+  const ps = String((typeof rdsExtra !== 'undefined' && rdsExtra && rdsExtra.ps) || '').trim()
+  return ps && ps !== '-' ? ps : ''
+}
+
+function toggleFmFav() {
+  if (!fmFreqKHz) return
+  const favs = getFmFavs()
+  const idx = favs.findIndex(f => f.khz === fmFreqKHz)
+  if (idx >= 0) favs.splice(idx, 1)
+  else favs.push({ khz: fmFreqKHz, name: currentFmFavName() })
+  favs.sort((a, b) => a.khz - b.khz)
+  saveFmFavs(favs)
+  updateFmFavUI()
+}
+
+function removeFmFav(khz) {
+  saveFmFavs(getFmFavs().filter(f => f.khz !== khz))
+  updateFmFavUI()
+}
+
+// Completeaza numele unei favorite salvate inainte sa vina PS-ul / numele HD
+function fmFavNoteName() {
+  const name = currentFmFavName()
+  if (!name || !fmFreqKHz) return
+  const favs = getFmFavs()
+  const f = favs.find(x => x.khz === fmFreqKHz)
+  if (f && !f.name) { f.name = name; saveFmFavs(favs); updateFmFavUI() }
+}
+
+function updateFmFavUI() {
+  const favs = getFmFavs()
+  const isFav = favs.some(f => f.khz === fmFreqKHz)
+  const star = document.getElementById('fmFavStar')
+  if (star) {
+    star.classList.toggle('active', isFav)
+    star.innerHTML = isFav ? '&#9733;' : '&#9734;'
+    star.title = isFav ? 'Remove favorite' : 'Add favorite'
+  }
+  const list = document.getElementById('fmFavList')
+  if (!list) return
+  if (!favs.length) {
+    list.innerHTML = '<div class="fm-fav-empty">&#9734; on the station name adds it here</div>'
+    return
+  }
+  list.innerHTML = ''
+  favs.forEach(f => {
+    const row = document.createElement('div')
+    row.className = 'svc-scan-item fm-fav-item' + (f.khz === fmFreqKHz ? ' active' : '')
+    row.onclick = () => tuneFmTo(f.khz)
+    const freq = document.createElement('span')
+    freq.className = 'fm-fav-freq'
+    freq.textContent = (f.khz / 1000).toFixed(1)
+    const name = document.createElement('span')
+    name.className = 'svc-scan-item-label'
+    name.textContent = f.name || ''
+    const del = document.createElement('span')
+    del.className = 'fm-fav-del'
+    del.title = 'Remove favorite'
+    del.textContent = '\u2715'
+    del.onclick = (e) => { e.stopPropagation(); removeFmFav(f.khz) }
+    row.append(freq, name, del)
+    list.appendChild(row)
+  })
+}
+
+// fmFreqKHz e declarat in main.js (incarcat dupa fm.js)
+document.addEventListener('DOMContentLoaded', updateFmFavUI)

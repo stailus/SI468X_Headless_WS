@@ -1,6 +1,16 @@
 const express = require('express')
 const http = require('http')
 const fs = require('fs')
+const path = require('path')
+
+// First run: creeaza config.json din config.example.json daca lipseste
+const CONFIG_FILE = path.join(__dirname, 'config.json')
+const CONFIG_EXAMPLE = path.join(__dirname, 'config.example.json')
+if (!fs.existsSync(CONFIG_FILE) && fs.existsSync(CONFIG_EXAMPLE)) {
+  fs.copyFileSync(CONFIG_EXAMPLE, CONFIG_FILE)
+  console.log('[INFO] config.json created from config.example.json')
+}
+
 const CONFIG_DEFAULTS = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {}, motDebug: {}, dab: {}, fm: { hd: {}, seek: {} }, rds: {}, ui: {}, location: {}, auth: {}, lastState: {} }
 const config = (() => { try { return require('./config.json') } catch(e) { return CONFIG_DEFAULTS } })()
 const { registerSetup } = require('./modules/setup')

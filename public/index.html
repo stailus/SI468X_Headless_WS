@@ -12,7 +12,7 @@
   <meta name="theme-color" content="#00d2ff">
 
   <script src="/js/themes.js"></script>
-  <link rel="stylesheet" href="/css/style.css?v=20260829-badge1">
+  <link rel="stylesheet" href="/css/style.css?v=20261106-hdsis">
 </head>
 <body>
 
@@ -275,7 +275,10 @@
             </button>
             <div>
               <div class="now-playing-label" data-i18n="fm_radio">FM Radio</div>
-              <div class="station-name" id="fmStationTitle">-</div>
+              <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                <div class="station-name" id="fmStationTitle">-</div>
+                <span id="fmFavStar" class="svc-fav-star fm-fav-star" title="Add favorite" onclick="toggleFmFav()">&#9734;</span>
+              </div>
 				<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
 				  <div class="audio-type-badge">FM</div>
 				  <div id="hdBadge"><img src="images/hdradio.png" id="hdRadioImg"style="height:20px; filter:grayscale(1) opacity(0.3); transition:filter 0.5s; display:block;"></div>
@@ -299,6 +302,14 @@
           </div>
         </div>
 	  </div> <!--pusde mine-->
+	  <div class="hd-alert" id="hdAlertBanner" style="display:none;" role="alert">
+	    <span class="hd-alert-icon">&#9888;</span>
+	    <div class="hd-alert-body">
+	      <div class="hd-alert-title">EMERGENCY ALERT</div>
+	      <div class="hd-alert-text"></div>
+	    </div>
+	    <span class="hd-alert-close" title="Dismiss" onclick="dismissHdAlert()">&#10005;</span>
+	  </div>
 	  <div class="rt-box" style="margin-top:12px;">
 	    <div class="rt-label" id="rtBoxLabel" data-i18n="radio_text">Radio Text</div>
 	    <div class="rt-text" id="fmRT" data-i18n="no_data">No data</div>
@@ -339,10 +350,14 @@
   </div>
 
   <!-- ===== FM COL SERVICES - AF List ===== -->
-  <div class="col-services fm-only" style="display:none; flex-direction:column; gap:16px; position:sticky; top:60px;">
-    <div class="panel" style="flex:1;">
+  <div class="col-services fm-only" id="fmSideCol" style="display:none; flex-direction:column; gap:16px; position:sticky; top:60px;">
+    <div class="panel fm-side-panel" id="fmAfPanel">
       <div class="panel-title" data-i18n="af_list">AF List</div>
-      <div id="fmAFList" style="margin-top:8px; overflow-y:auto; max-height:270px;"></div>
+      <div id="fmAFList" class="fm-side-list"></div>
+    </div>
+    <div class="panel fm-side-panel" id="fmFavPanel">
+      <div class="panel-title" data-i18n="favorites">Favorites</div>
+      <div id="fmFavList" class="fm-side-list"></div>
     </div>
   </div>
 </div>
@@ -373,14 +388,14 @@
 <script src="/js/constants.js"></script>
 <script src="/js/epg.js"></script>
 <script src="/js/audio.js?v=1"></script>
-<script src="/js/hd.js?v=1"></script>
-<script src="/js/rds-ui.js?v=1"></script>
+<script src="/js/hd.js?v=20261108-psfix"></script>
+<script src="/js/rds-ui.js?v=20261106-hdpty"></script>
 <script src="/js/bandscan.js?v=1"></script>
-<script src="/js/fm.js?v=1"></script>
+<script src="/js/fm.js?v=20261106-fmfav"></script>
 <script src="/js/dab.js?v=1"></script>
 <script src="/js/signal.js?v=1"></script>
 <script src="/js/epg-lock.js?v=1"></script>
-<script src="/js/main.js?v=20260615-split-final1"></script>
+<script src="/js/main.js?v=20261106-hdpty"></script>
 <script src="/js/media-session.js?v=20260829-artwork6"></script>
 </body>
 </html>

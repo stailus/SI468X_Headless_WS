@@ -9,7 +9,7 @@ let config = {}
 try { config = require('../config.json') } catch (e) {}
 const { encoders, resolveRequestedCodec } = require('./audio')
 const { info, warn } = require('./logger')
-const { getLastState, saveLastState } = require('./laststate')
+const { getLastState, saveLastState, getDeemph } = require('./laststate')
 const { ipFromReq, registerClient, touchClient, unregisterClient } = require('./clients')
 
 const APP_VERSION = require('../package.json').version
@@ -92,6 +92,8 @@ function performModeSwitch(mode) {
     const seekCfg = cfg3.fm?.seek
     if (seekCfg?.rssiThreshold !== undefined) setTimeout(() => port.write(`FMSEEKRSSI=${seekCfg.rssiThreshold}\n`), 800)
     if (seekCfg?.snrThreshold  !== undefined) setTimeout(() => port.write(`FMSEEKSNR=${seekCfg.snrThreshold}\n`),   900)
+    // cipul porneste FM cu de-emfaza implicita (50us) -> retrimitem alegerea curenta
+    setTimeout(() => port.write(`DEEMPH=${getDeemph()}\n`), 1000)
     const ls = getLastState()
     // Restore frecventa veche — DAR anulabil daca vine un tune explicit (setFmFrequency)
     // inainte sa se declanseze. Asa, selectarea unei statii din UI/Android Auto castiga.
@@ -151,6 +153,9 @@ function clearFmUiState() {
   state.hdSigList = {}
   state.hdArt = null
   state.hdLogo64 = null
+  state.hdStation = null
+  state.hdAlert = null
+  state.hdPty = null
 }
 
 function broadcastFmClear() {
@@ -267,7 +272,6 @@ function initWebSocket(server) {
   // Audio WS
   wssAudio.on('connection', (ws, req) => {
     const ip = ipFromReq(req)
-    const clientId = registerClient('audio-ws', req)
     info(`WS audio connected (${ip})`)
 
     const cfg = readConfig()
@@ -275,6 +279,7 @@ function initWebSocket(server) {
     let wanted = null
     try { wanted = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
     wanted = resolveRequestedCodec(wanted)
+    const clientId = registerClient('audio-ws', req, { codec: wanted })
     ws.send(JSON.stringify({ type: 'fallback', data: wanted }))
     info(`WS audio codec: ${wanted} (default ${defaultCodec})`)
 
@@ -342,15 +347,15 @@ function initWebSocket(server) {
     broadcast({ type: 'connectionCount', count: connectionCount })
 
     const defaultImg = fs.readFileSync('./public/images/default.jpg').toString('base64')
-    const cfgPath = path.join(__dirname, '../config.json')
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+    const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
     const fullState = {
       type: 'fullState',
       ...state,
       slideshow:       state.slideshow || defaultImg,
       hasSlideshow:    !!state.slideshow,
       fmBandscan:      state.fmBandscan || null,
-      rdsRegion:       config.rds?.region || 'rds',
+      rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
+      deemph:          getDeemph(),
       uiTheme:         config.ui?.theme || 'cyan',
       serverName:      cfg.server?.name || 'Si468X Webserver',
       build:           APP_VERSION,
@@ -399,6 +404,9 @@ function initWebSocket(server) {
       hdSigList:        state.hdSigList        || {},
       hdArt:            state.hdArt            || null,
       hdLogo64:         state.hdLogo64         || null,
+      hdStation:        state.hdStation        || null,
+      hdAlert:          state.hdAlert          || null,
+      hdPty:            state.hdPty            || null,
 	  }
 
 /*
@@ -582,6 +590,7 @@ function initWebSocket(server) {
           info(`setDeemph: ${val} from (${ip})`)
           port.write(`DEEMPH=${val}\n`)
           saveLastState({ deemph: val })
+          broadcast({ type: 'deemph', data: val })   // sincronizeaza toti clientii
         }
       }
 

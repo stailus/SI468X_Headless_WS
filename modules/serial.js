@@ -34,7 +34,7 @@ const { broadcast, setSerialPort: setWsPort, onServicesListReady, broadcastRdsRa
 const { setSerialPort: setScannerPort } = require('./scanner')
 const { info, warn, error } = require('./logger')
 const { initRds, rdsParseString, rdsClear } = require('./rds')
-const { getLastState, saveLastState } = require('./laststate')
+const { getLastState, saveLastState, getDeemph } = require('./laststate')
 
 const SERIAL_LOG_TO_FILE = true
 const SERIAL_LOG_TO_FILE_SLIDESHOW = false
@@ -73,6 +73,168 @@ function saveSlideshowImage(base64, mime) {
   } catch (e) {
     warn(`Slideshow save error: ${e.message}`)
   }
+}
+
+// Salvare imagini HD Radio pe disc, in ./data/hdimages.
+//   coperta : "<Artist> - <Titlu> (<frecventa> HD<n>).jpg"
+//   logo    : "logo (<frecventa> HD<n>).jpg"
+//   extra   : diagnostic (firmware cu HD_DIAG), nume cu LOT si timestamp
+// Dedup: aceeasi imagine (acelasi continut) nu se salveaza de doua ori.
+// Firmware-ul trimite coperta INAINTE de $T= al piesei noi, deci numele il
+// luam din $T= care o cere prin XHDR=0,<lot> (asteptam max 10 s dupa el).
+const SAVE_HD_IMAGES = true
+const _savedHdHashes = new Set()
+const _savedExtraHashes = new Set()
+const _hdLotTitles   = new Map()   // lot -> 'Artist - Titlu' (din $T= ...;XHDR=0,lot)
+const _hdPendingArt  = new Map()   // lot -> { base64, mime, timer } (coperta venita inaintea titlului)
+
+function _safeFileName(s) {
+  return String(s || '')
+    .replace(/[\\/:*?"<>|\x00-\x1F]/g, '')   // caractere interzise in nume de fisier
+    .replace(/\s+/g, ' ').trim()
+    .slice(0, 120)
+}
+
+function saveHdImage(kind, base64, mime, isExtra = false, label = null) {
+  if ((!SAVE_HD_IMAGES && !isExtra) || !base64) return
+  try {
+    const crypto = require('crypto')
+    const pathImg = require('path')
+    const buf = Buffer.from(base64, 'base64')
+    const hash = crypto.createHash('md5').update(buf).digest('hex')
+    // extra (diagnostic) si imaginile afisate au evidente separate: o coperta
+    // venita intai ca extra trebuie salvata si cu numele piesei cand e ceruta
+    const seen = isExtra ? _savedExtraHashes : _savedHdHashes
+    if (seen.has(hash)) {
+      logSerial(`HD image repeat: ${kind} HD${(state.hdCurrentProgram || 0) + 1} (${buf.length} bytes, md5 ${hash.slice(0, 8)})`)
+      return
+    }
+    seen.add(hash)
+    const dir = pathImg.resolve('./data/hdimages')
+    fs.mkdirSync(dir, { recursive: true })
+    const ext  = (mime === 'image/png') ? 'png' : 'jpg'
+    const prog = (state.hdCurrentProgram || 0) + 1
+    const freq = state.fmFreq ? (state.fmFreq / 1000).toFixed(1) : 'nofreq'
+    let fname
+    if (isExtra) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      fname = `${state.fmFreq || 'nofreq'}_HD${prog}_${kind}_${stamp}.${ext}`
+    } else {
+      const base = _safeFileName(label) || kind
+      fname = `${base} (${freq} HD${prog}).${ext}`
+    }
+    fs.writeFileSync(pathImg.join(dir, fname), buf)
+    info(`HD image saved: ${fname} (${buf.length} bytes, md5 ${hash.slice(0, 8)})`)
+    logSerial(`HD image saved: ${fname} (${buf.length} bytes, md5 ${hash.slice(0, 8)})`)
+  } catch (e) {
+    warn(`HD image save error: ${e.message}`)
+  }
+}
+
+function _hdTitleLabel(artist, title) {
+  if (artist && title && artist !== '-') return `${artist} - ${title}`
+  return title || artist || ''
+}
+
+// Coperta primita: daca stim deja piesa care o cere (prin LOT) o salvam acum,
+// altfel asteptam $T= cu XHDR=0,<lot> (max 10 s, apoi cu titlul curent)
+function saveHdArt(base64, mime, lot) {
+  if (!SAVE_HD_IMAGES || !base64) return
+  if (lot === null) { saveHdImage('art', base64, mime, false, _hdTitleLabel(state.hdArtist, state.hdTitle)); return }
+  if (_hdLotTitles.has(lot)) { saveHdImage('art', base64, mime, false, _hdLotTitles.get(lot)); return }
+  const old = _hdPendingArt.get(lot)
+  if (old) clearTimeout(old.timer)
+  const timer = setTimeout(() => {
+    _hdPendingArt.delete(lot)
+    saveHdImage('art', base64, mime, false, _hdTitleLabel(state.hdArtist, state.hdTitle))
+  }, 10000)
+  _hdPendingArt.set(lot, { base64, mime, timer })
+}
+
+// $T= cu XHDR=0,<lot>: tine minte titlul pentru LOT si salveaza coperta daca astepta
+function hdLotTitleSeen(lot, label) {
+  if (!label) return
+  _hdLotTitles.set(lot, label)
+  if (_hdLotTitles.size > 30) _hdLotTitles.delete(_hdLotTitles.keys().next().value)
+  const p = _hdPendingArt.get(lot)
+  if (p) {
+    clearTimeout(p.timer)
+    _hdPendingArt.delete(lot)
+    saveHdImage('art', p.base64, p.mime, false, label)
+  }
+}
+
+// ── HD SIS / alerte (firmware trimite datele brute) ─────────────────────────
+// Formatul 2206 nu e documentat in AN649 -> decodare euristica: secventele de
+// text tiparibil (Latin-1). Liniile brute raman in serial.log pentru analiza.
+function _sisTextRuns(buf, minLen = 3) {
+  let b = buf
+  // UCS-2 (octetii impari 0) -> Latin-1
+  if (b.length >= 4 && b.length % 2 === 0) {
+    let zeros = 0
+    for (let i = 1; i < b.length; i += 2) if (b[i] === 0) zeros++
+    if (zeros >= (b.length / 2) * 0.8) b = Buffer.from(b.filter((_, i) => i % 2 === 0))
+  }
+  const runs = []
+  let cur = ''
+  for (const c of b) {
+    if ((c >= 0x20 && c <= 0x7E) || c >= 0xA0) cur += String.fromCharCode(c)
+    else { if (cur.trim().length >= minLen) runs.push(cur.trim()); cur = '' }
+  }
+  if (cur.trim().length >= minLen) runs.push(cur.trim())
+  return runs
+}
+
+// BASIC SIS (HD_GET_STATION_INFO opt. 5) — structura dedusa din date reale:
+//   [0]=0x05 [1]=lungime rest [2..9]=contor/timp [10]=nr. elemente,
+//   apoi {tip, flag, lungime, date}: 0=ID statie, 1=nume scurt, 2=nume lung, 4=locatie
+// ID statie (ca in nrsc5): 2 x 5 biti tara, 3 rezervati, 19 biti FCC facility ID.
+const _SIS_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ ?-*$ '
+function decodeBasicSis(buf) {
+  const out = { callsign: '', longName: '', country: '', facilityId: null }
+  const latin = d => Buffer.from(d).toString('latin1').replace(/\0.*$/s, '').replace(/[\x00-\x1F\x7F]/g, '').trim()
+  if (buf.length > 11 && buf[0] === 0x05) {
+    let off = 11
+    for (let i = 0; i < buf[10] && off + 3 <= buf.length; i++) {
+      const type = buf[off], len = buf[off + 2], d = buf.subarray(off + 3, off + 3 + len)
+      if (d.length < len) break
+      if (type === 0 && len >= 4) {
+        const v = d.readUInt32BE(0)
+        out.country = _SIS_CHARS[(v >>> 27) & 0x1F] + _SIS_CHARS[(v >>> 22) & 0x1F]
+        out.facilityId = v & 0x7FFFF
+      } else if (type === 1) out.callsign = latin(d)
+      else if (type === 2) out.longName = latin(d)
+      off += 3 + len
+    }
+    if (out.callsign || out.longName) return out
+  }
+  // format necunoscut -> euristica pe secventele de text
+  const runs = _sisTextRuns(buf)
+  const callRe = /(?:^|[^A-Za-z])([KW][A-Z]{2,3})(-FM)?(?![A-Za-z])/
+  for (const r of runs) { const m = r.match(callRe); if (m) { out.callsign = m[1]; break } }
+  out.longName = runs.filter(r => !callRe.test(r) || r.length > 8).sort((x, y) => y.length - x.length)[0] || ''
+  return out
+}
+
+function decodeHdAlert(buf) {
+  // textul alertei = cea mai lunga secventa tiparibila (restul: date de control CNT)
+  const runs = _sisTextRuns(buf, 8)
+  return runs.sort((a, b) => b.length - a.length)[0] || ''
+}
+
+function hdStationReset() {
+  state.hdStation = null
+  state.hdAlert = null
+  state.hdPty = null
+  broadcast({ type: 'hdPty', data: null })
+  broadcast({ type: 'hdStation', data: null })
+  broadcast({ type: 'hdAlert', data: null })
+}
+
+function hdImagesResetStation() {
+  _hdLotTitles.clear()
+  for (const p of _hdPendingArt.values()) clearTimeout(p.timer)
+  _hdPendingArt.clear()
 }
 
 let port = null
@@ -187,13 +349,14 @@ function initSerial() {
         seq.push(`LEDS=${ledsEnabled}`)
         if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
         seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
-        seq.push(`DEEMPH=${ls.deemph || 50}`)
+        seq.push(`DEEMPH=${getDeemph()}`)   // salvata sau implicita regiunii (RBDS = 75us)
         const seekCfg = config.fm?.seek
         if (seekCfg?.rssiThreshold !== undefined) seq.push(`FMSEEKRSSI=${seekCfg.rssiThreshold}`)
         if (seekCfg?.snrThreshold  !== undefined) seq.push(`FMSEEKSNR=${seekCfg.snrThreshold}`)
         // HDENABLE doar pe chip HD-capable (4688/4689) — pe Si4684 FW nu cunoaste comanda (#2)
         const hdCapable = config.chipType === 4688 || config.chipType === 4689
         if (hdCapable) seq.push(`HDENABLE=${config.fm?.hd?.enabled === true ? 1 : 0}`)
+        if (hdCapable) seq.push(`HDDIAG=${config.hdDiag?.enabled === true ? (config.hdDiag.mode || 1) : 0}`)
         if (ls.fmFreq) seq.push(`TUNE=${ls.fmFreq}`)
       } else {
         // DAB: mode, led, antena, debug, tune (SERVICE se restaureaza la $L)
@@ -346,6 +509,50 @@ function initSerial() {
       return
     }
 
+    // $N=NAME=..;SLOGAN=..;MSG=.. (MSG poate contine ';')
+    if (line.startsWith('$N=')) {
+      const m = line.match(/^\$N=NAME=(.*?);SLOGAN=(.*?);MSG=(.*)$/)
+      if (m) {
+        state.hdStation = { ...(state.hdStation || {}), name: m[1].trim(), slogan: m[2].trim(), message: m[3].trim() }
+        broadcast({ type: 'hdStation', data: state.hdStation })
+      }
+      return
+    }
+
+    // $HDPTY=<prog>:<tip>;... — tipul programelor HD (prog 0-based -> cheie 1-based ca hdSigList)
+    if (line.startsWith('$HDPTY=')) {
+      const map = {}
+      line.slice(7).split(';').forEach(p => {
+        const [a, b] = p.split(':')
+        if (b !== undefined && !isNaN(+a) && !isNaN(+b)) map[+a + 1] = +b
+      })
+      state.hdPty = map
+      broadcast({ type: 'hdPty', data: map })
+      return
+    }
+
+    // $SIS=BASIC,<len>,<hex> — ID statie / nume scurt si lung / locatie, brut
+    if (line.startsWith('$SIS=BASIC,')) {
+      const parts = line.slice(11).split(',')
+      const buf = Buffer.from((parts[1] || '').trim(), 'hex')
+      if (buf.length) {
+        state.hdStation = { ...(state.hdStation || {}), ...decodeBasicSis(buf) }
+        broadcast({ type: 'hdStation', data: state.hdStation })
+      }
+      return
+    }
+
+    // $HDALERT=<id>,<len>,<hex> — alerta de urgenta, bruta
+    if (line.startsWith('$HDALERT=')) {
+      const parts = line.slice(9).split(',')
+      const buf = Buffer.from((parts[2] || '').trim(), 'hex')
+      const text = decodeHdAlert(buf)
+      state.hdAlert = { id: parseInt(parts[0]) || 0, text, freq: state.fmFreq || null, at: Date.now() }
+      logSerial(`HD ALERT id=${state.hdAlert.id} (${buf.length} bytes): ${text || '(no text decoded)'}`)
+      broadcast({ type: 'hdAlert', data: state.hdAlert })
+      return
+    }
+
     if (line.startsWith('$T=')) {
       const obj = {}
       line.slice(3).split(';').forEach(p => {
@@ -353,11 +560,18 @@ function initSerial() {
         if (idx === -1) return
         obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()
       })
-      const title  = obj.TITLE  || ''
-      const artist = obj.ARTIST || ''
+      // Unele statii trimit in pauze ARTIST=- (sau doar spatii/liniute) cu
+      // TITLE=numele statiei -> tratam campurile "goale" ca lipsa, altfel UI
+      // afiseaza "- – Air1"
+      const clean  = v => (/^[\s\-–—_.]*$/.test(v || '') ? '' : String(v).trim())
+      const title  = clean(obj.TITLE)
+      const artist = clean(obj.ARTIST)
       state.hdTitle  = title
       state.hdArtist = artist
       broadcast({ type: 'hdPSD', data: { title, artist } })
+      // XHDR=0,<lot> -> coperta acestei piese are LOT-ul <lot> (pt. numele fisierului)
+      const xm = (obj.XHDR || '').match(/^0,(\d+)$/)
+      if (xm) hdLotTitleSeen(parseInt(xm[1]), _hdTitleLabel(artist, title))
       return
     }
 
@@ -388,7 +602,9 @@ function initSerial() {
 	  
 	  const newLogo    = obj.LOGO   === '1'
 	  const newAcq     = obj.ACQ    === '1'
-	  const newDigital = obj.DIG    === '1'
+	  // DIG=1 fara ACQ=1 e imposibil (FW trimite uneori un $H rezidual imediat
+	  // dupa tune, cu starea frecventei anterioare) — il tratam ca DIG=0
+	  const newDigital = obj.DIG    === '1' && obj.ACQ === '1'
 	  const newAudAcq  = obj.AUDACQ === '1'
 	  const newSubs    = parseInt(obj.SUBS) || 0
 	  const newCodec   = parseInt(obj.CODEC) ?? 0xFF
@@ -570,7 +786,9 @@ function initSerial() {
       if (state.mode === 'fm') {
         state.fmFreq = parseInt(newTune)
         state.fmFreqTs = Date.now()
-        state.hdSigList = {} // frecventa noua -> lista de programe HD a celei vechi nu mai e valida
+        state.hdSigList = {}
+        hdStationReset()        // SIS / alerta sunt per statie
+        hdImagesResetStation()  // LOT-urile sunt per statie // frecventa noua -> lista de programe HD a celei vechi nu mai e valida
         rdsClear() // reseteaza decodorul RDS — altfel campurile neschimbate (MS, PS...) nu se mai reemit pe noua statie
         broadcastRdsRaw('RESET-------#\n') // '#' rupe merge-ul regex-ului RDSExpert intre liniute si grupul urmator
         broadcast({ type: 'fmFreq', data: state.fmFreq })
@@ -589,31 +807,30 @@ function initSerial() {
       return
     }
 
-    if (line.startsWith('$M=HDART=1,BASE64=')) {
-      const buf = line.slice(18).trim()
-      state.hdArt = buf
-      if (buf) broadcast({ type: 'hdArt', data: buf, mime: 'image/jpeg' })
-      return
-    }
-
-    if (line.startsWith('$M=HDART=2,BASE64=')) {
-      const buf = line.slice(18).trim()
-      state.hdArt = buf
-      if (buf) broadcast({ type: 'hdArt', data: buf, mime: 'image/png' })
-      return
-    }
-
-    if (line.startsWith('$M=HDLOGO=1,BASE64=')) {
-      const buf = line.slice(19).trim()
-      state.hdLogo64 = buf
-      if (buf) broadcast({ type: 'hdLogo', data: buf, mime: 'image/jpeg' })
-      return
-    }
-
-    if (line.startsWith('$M=HDLOGO=2,BASE64=')) {
-      const buf = line.slice(19).trim()
-      state.hdLogo64 = buf
-      if (buf) broadcast({ type: 'hdLogo', data: buf, mime: 'image/png' })
+    // Imagini HD: $M=HDART=<1|2>[,LOT=<id>],BASE64=...  /  $M=HDLOGO=...
+    // (1 = JPEG, 2 = PNG; LOT e trimis de firmware-ul nou, optional)
+    const hdImg = line.match(/^\$M=(HDART|HDLOGO|HDEXTRA)=(\d)(?:,LOT=(\d+))?,BASE64=(.*)$/)
+    if (hdImg) {
+      const isArt = hdImg[1] === 'HDART'
+      const mime  = hdImg[2] === '2' ? 'image/png' : 'image/jpeg'
+      const lot   = hdImg[3] ? parseInt(hdImg[3]) : null
+      const buf   = hdImg[4].trim()
+      const lotTag = lot !== null ? `-L${lot}` : ''
+      // HDEXTRA = diagnostic: imagine primita dar necontata de nicio piesa
+      // (firmware cu HD_DIAG). Doar o salvam pe disc, nu o afisam.
+      if (hdImg[1] === 'HDEXTRA') {
+        if (buf) saveHdImage('extra' + lotTag, buf, mime, true)
+        return
+      }
+      // firmware-ul trimite exact imaginea de afisat acum (aleasa dupa XHDR);
+      // pastram doar ultima, ca la refresh pagina sa arate tot pe ea
+      if (isArt) { state.hdArt = buf;    state.hdLogo64 = null }
+      else       { state.hdLogo64 = buf; state.hdArt = null }
+      if (buf) {
+        broadcast({ type: isArt ? 'hdArt' : 'hdLogo', data: buf, mime, lot })
+        if (isArt) saveHdArt(buf, mime, lot)
+        else       saveHdImage('logo', buf, mime, false, 'logo')
+      }
       return
     }
 

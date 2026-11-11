@@ -23,6 +23,7 @@
   "audio": "AUDIO",
   "subchannel": "Unterkanal",
   "af_list": "AF-Liste",
+  "favorites": "Favoriten",
   "mot_debug_log": "MOT-Debug-Log",
   "save_log": "Log Speichern",
   "scan_in_progress": "SUCHLAUF LÄUFT",

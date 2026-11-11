@@ -37,6 +37,29 @@ function buildRdsModalHtml() {
 
   html += row('AF', (e.af && e.af.length) ? `${e.af.length}: ${e.af.join(', ')} MHz` : '-')
 
+  // HD Radio: informatii statie (SIS) + ultima alerta
+  const st = (typeof hdStationInfo !== 'undefined') ? hdStationInfo : null
+  const al = (typeof hdAlertInfo !== 'undefined') ? hdAlertInfo : null
+  if (st || al || (typeof hdPty !== 'undefined' && hdPty && Object.keys(hdPty).length)) {
+    const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+    const hv = v => (v ? esc(v) : '-')
+    html += `<div style="padding:12px 0 2px;color:var(--accent);font-family:'Orbitron',monospace;font-size:10px;letter-spacing:1px;">HD RADIO STATION</div>`
+    if (st) {
+      if (st.callsign) html += row('Call sign', hv(st.callsign))
+      if (st.name)     html += row('Name', hv(st.name))
+      if (st.longName) html += row('Long name', hv(st.longName))
+      if (st.facilityId) html += row('FCC ID', hv(`${st.facilityId}${st.country ? ' (' + st.country + ')' : ''}`))
+      html += row('Slogan', hv(st.slogan))
+      html += row('Message', hv(st.message))
+    }
+    if (typeof hdPty !== 'undefined' && hdPty && Object.keys(hdPty).length) {
+      const progs = Object.keys(hdPty).sort((a, b) => a - b)
+        .map(n => `HD${n}${hdSigList[n] ? ' ' + esc(hdSigList[n]) : ''}: ${esc(hdPtyName(+n))}`)
+      html += row('Program types', progs.join('<br>'))
+    }
+    if (al && al.text) html += row('Alert', `${hv(al.text)}<br><span style="opacity:.6;font-size:11px;">${new Date(al.at).toLocaleString()}</span>`)
+  }
+
   html += `<div style="padding:10px 0 4px;">
       <div style="color:var(--accent);font-family:'Orbitron',monospace;font-size:10px;letter-spacing:1px;margin-bottom:4px;">RADIO TEXT</div>
       <div style="color:var(--muted);line-height:1.4;">${dash(e.rt)}</div></div>`

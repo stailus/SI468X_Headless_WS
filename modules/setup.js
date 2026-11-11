@@ -784,13 +784,6 @@ const setupHTML = `<!DOCTYPE html>
             </label>
             <span>LED indicators</span>
           </div>
-          <div class="toggle-wrap" style="margin-bottom:12px;">
-            <label class="toggle">
-              <input type="checkbox" id="motDebugEnabled">
-              <span class="toggle-slider"></span>
-            </label>
-            <span>MOT slideshow debug</span>
-          </div>
           <div class="toggle-wrap">
             <label class="toggle">
               <input type="checkbox" id="autoScanEnabled">
@@ -866,6 +859,36 @@ const setupHTML = `<!DOCTYPE html>
     </div>
 
     <div class="card card-full">
+      <div class="card-title">Debug</div>
+      <div class="features-grid">
+        <div class="feature-stack">
+          <div class="toggle-wrap" style="margin-bottom:12px;">
+            <label class="toggle">
+              <input type="checkbox" id="motDebugEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>MOT slideshow debug</span>
+          </div>
+          <div class="toggle-wrap">
+            <label class="toggle">
+              <input type="checkbox" id="hdDiagEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>HD Radio diagnostic (LOT/PSD in serial.log)</span>
+          </div>
+          <div style="margin-top:8px;">
+            <select id="hdDiagMode" style="max-width:100%;">
+              <option value="1">1 – complet</option>
+              <option value="2">2 – usor (doar $LOT)</option>
+              <option value="3">3 – complet, fara liste servicii</option>
+              <option value="4">4 – tacut, doar liste servicii</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-full">
       <div class="card-title">UI Theme</div>
       <label>Color theme</label>
       <select id="uiTheme" onchange="previewTheme()"></select>
@@ -875,7 +898,7 @@ const setupHTML = `<!DOCTYPE html>
       <div class="current-val">UI language (translations in /public/lang/*.json)</div>
     </div>
 
-    <div class="card card-full">
+    <div class="card card-full" id="dabMuxCard">
       <div class="card-title">Saved DAB Muxes</div>
       <div class="current-val">Muxes stored from scanning. Delete removes a saved ensemble; a re-scan or tuning re-adds it.</div>
       <div id="dabMuxList" style="margin-top:12px;">Loading…</div>
@@ -964,8 +987,9 @@ async function loadClients() {
     list.innerHTML = snapshot.groups.map(group => {
       const pills = []
       if (group.dataWs) pills.push(\`<span class="client-pill">UI \${group.dataWs}</span>\`)
-      if (group.audioWs) pills.push(\`<span class="client-pill audio">Audio \${group.audioWs}</span>\`)
-      if (group.stream) pills.push(\`<span class="client-pill stream">Stream \${group.stream}</span>\`)
+      const codecTip = (m) => Object.entries(m || {}).map(([c, n]) => \`\${c.toUpperCase()} \${n}\`).join(', ')
+      if (group.audioWs) pills.push(\`<span class="client-pill audio" title="\${escapeHtml(codecTip(group.audioCodecs))}">Audio \${group.audioWs}</span>\`)
+      if (group.stream) pills.push(\`<span class="client-pill stream" title="\${escapeHtml(codecTip(group.streamCodecs))}">Stream \${group.stream}</span>\`)
       return \`
         <div class="client-row">
           <div>
@@ -1044,6 +1068,9 @@ async function loadCurrentConfig() {
   fmEl.checked = currentConfig.fm?.enabled !== false
   const dabEl = document.getElementById('dabEnabled')
   if (dabEl) dabEl.checked = currentConfig.dab?.enabled !== false
+  const dabMuxCard = document.getElementById('dabMuxCard')
+  const syncDabMuxCard = () => { if (dabMuxCard) dabMuxCard.style.display = (dabEl && !dabEl.checked) ? 'none' : '' }
+  syncDabMuxCard()
   const hdWrap = document.getElementById('hdWrap')
   const hdEl = document.getElementById('hdEnabled')
   hdEl.checked = currentConfig.fm?.hd?.enabled === true
@@ -1072,6 +1099,7 @@ async function loadCurrentConfig() {
       alert('At least one receiver (DAB or FM) must stay enabled.')
       return
     }
+    syncDabMuxCard()
     await fetch('/setup/dab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1096,6 +1124,20 @@ async function loadCurrentConfig() {
       body: JSON.stringify({ enabled: this.checked })
     })
   })
+
+  const hdDiagEl = document.getElementById('hdDiagEnabled')
+  hdDiagEl.checked = currentConfig.hdDiag?.enabled === true
+  const hdDiagModeEl = document.getElementById('hdDiagMode')
+  hdDiagModeEl.value = String(currentConfig.hdDiag?.mode || 1)
+  const sendHdDiag = async () => {
+    await fetch('/setup/hddiag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: hdDiagEl.checked, mode: parseInt(hdDiagModeEl.value) || 1 })
+    })
+  }
+  hdDiagEl.addEventListener('change', sendHdDiag)
+  hdDiagModeEl.addEventListener('change', sendHdDiag)
 
   const antEl = document.getElementById('antennaEnabled')
   antEl.checked = currentConfig.antenna?.enabled === true
@@ -1250,7 +1292,7 @@ async function saveConfig() {
     scan: { autoScanOnStart: document.getElementById('autoScanEnabled').checked },
     leds: { enabled: document.getElementById('ledsEnabled').checked },
     antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'] },
-    motDebug: { enabled: document.getElementById('motDebugEnabled').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 } },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, lang: document.getElementById('uiLang').value },
+    motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 },\n    dab: { enabled: document.getElementById('dabEnabled').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 } },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, lang: document.getElementById('uiLang').value },
 	location:  { lat: parseFloat(document.getElementById('locLat').value) || 0, lon: parseFloat(document.getElementById('locLon').value) || 0 },
     auth:      currentConfig.auth      || {},
     lastState: currentConfig.lastState || {},
@@ -1481,6 +1523,22 @@ function registerSetup(app) {
     }
   })
 
+  // Diagnostic HD Radio in firmware ($PSDRAW, $LOT, $M=HDEXTRA) — aplicat imediat
+  app.post('/setup/hddiag', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      const mode = Math.min(4, Math.max(1, parseInt(req.body.mode) || 1))
+      cfg.hdDiag = { enabled: !!req.body.enabled, mode }
+      saveConfig(cfg)
+      const { getPort } = require('./serial')
+      const p = getPort()
+      if (p && p.isOpen) p.write(`HDDIAG=${req.body.enabled ? mode : 0}\n`)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
   app.post('/setup/antenna', requireAuth, express.json(), (req, res) => {
     try {
       const cfg = readConfig()
@@ -1667,6 +1725,22 @@ function registerSetup(app) {
     try {
       const existing = readConfig()
       saveConfig({ ...req.body, auth: existing.auth })
+      // Regiune RDS schimbata -> de-emfaza trece pe implicitul noii regiuni
+      // (RBDS = 75us, RDS = 50us); utilizatorul o poate schimba apoi din pagina
+      const oldRegion = existing.rds?.region === 'rbds' ? 'rbds' : 'rds'
+      const newRegion = req.body.rds?.region === 'rbds' ? 'rbds' : 'rds'
+      if (oldRegion !== newRegion) {
+        try {
+          const { saveLastState } = require('./laststate')
+          const de = newRegion === 'rbds' ? 75 : 50
+          saveLastState({ deemph: de })
+          const { getPort } = require('./serial')
+          const { state } = require('./state')
+          const p = getPort()
+          if (p && p.isOpen && state.mode === 'fm') p.write(`DEEMPH=${de}\n`)
+          require('./websocket').broadcast({ type: 'deemph', data: de })
+        } catch(e) {}
+      }
       // Aplica LEDS imediat fara restart
       try {
         const { getPort } = require('./serial')

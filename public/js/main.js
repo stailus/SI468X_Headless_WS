@@ -373,6 +373,7 @@ function handleMessage(msg) {
       }
       if (msg.uiTheme) { window._serverDefaultTheme = msg.uiTheme; if (typeof applyTheme === 'function' && !localStorage.getItem('ui_theme')) applyTheme(msg.uiTheme) }
       if (msg.rdsRegion && typeof setRdsRegion === 'function') setRdsRegion(msg.rdsRegion)
+      if (msg.deemph !== undefined) { const ds = document.getElementById('deemphSelect'); if (ds) ds.value = String(msg.deemph) }
       populateTuneDropdown(msg.tune !== null && msg.tune !== undefined ? String(msg.tune) : null)
       if (msg.tune) updateTuneDisplay(msg.tune)
       if (msg.servicesList?.length) populateServices(msg.servicesList, msg.service)
@@ -426,7 +427,7 @@ function handleMessage(msg) {
       if (msg.fmPI) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
       if (msg.fmPS)   { const el = document.getElementById('fmPS'); if (el) el.textContent = msg.fmPS; const t = document.getElementById('fmStationTitle'); if (t && !hdDigital) t.textContent = msg.fmPS; setFmFallbackArtwork() }
       if (msg.fmPS) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
-      if (msg.fmRT && !msg.hdAudAcq)   { const el = document.getElementById('fmRT'); if (el) el.textContent = msg.fmRT }
+      if (msg.fmRT && !msg.hdAudAcq)   setFmRtText(msg.fmRT)
 	  handleMessage({ type: 'fmTP',  data: msg.fmTP  ?? null })
 	  handleMessage({ type: 'fmTA',  data: msg.fmTA  ?? null })
 	  handleMessage({ type: 'fmMS',  data: msg.fmMS  ?? null })
@@ -434,6 +435,7 @@ function handleMessage(msg) {
 	  // datele pentru modalul RDS (persistente la refresh / client nou)
 	  rdsExtra.pi = msg.fmPI ?? null
 	  rdsExtra.ps = msg.fmPS ?? null
+	  fmFavNoteName()
 	  rdsExtra.rt = msg.fmRT ?? null
 	  rdsExtra.af = msg.fmAF ?? null
 	  rdsExtra.ptyn = msg.fmPTYN ?? null
@@ -455,6 +457,9 @@ function handleMessage(msg) {
         if (msg.fmFreq) document.getElementById('headerTune').textContent = (msg.fmFreq / 1000).toFixed(1) + ' MHz'
       }
 	  if (msg.hdSigList && Object.keys(msg.hdSigList).length) hdSigList = msg.hdSigList
+	  setHdStationInfo(msg.hdStation || null)
+	  showHdAlert(msg.hdAlert || null)
+	  setHdPty(msg.hdPty || null)
 	  if (msg.hdCurrentProgram !== undefined) hdActiveProgram = msg.hdCurrentProgram
 	  if (msg.hdAudAcq !== undefined) hdAudAcq = msg.hdAudAcq
 	  if (msg.hdDigital !== undefined) hdDigital = msg.hdDigital
@@ -738,6 +743,12 @@ function handleMessage(msg) {
       setFmSeekStatus(msg)
       break
 
+    case 'deemph': {
+      const ds = document.getElementById('deemphSelect')
+      if (ds) ds.value = String(msg.data)
+      break
+    }
+
     case 'uiSettings':
       // schimbare live de tema/regiune din setup — tema se aplica DOAR clientilor
       // care nu si-au ales una proprie (localStorage). Cine si-a ales tema lui o pastreaza.
@@ -795,7 +806,7 @@ function handleMessage(msg) {
       if (fmTitle && !hdDigital) fmTitle.textContent = msg.data || '-'
 	  document.getElementById('headerEnsemble').textContent = msg.data || '-'
       if (msg.data) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
-      rdsExtra.ps = msg.data; refreshRdsModal()
+      rdsExtra.ps = msg.data; refreshRdsModal(); fmFavNoteName()
       setFmFallbackArtwork()
       break
 /*
@@ -807,8 +818,7 @@ function handleMessage(msg) {
 
 	case 'fmRT':
 	  if (!hdDigital) {
-		const rtEl = document.getElementById('fmRT')
-		if (rtEl) rtEl.textContent = msg.data || '-'
+		setFmRtText(msg.data || '-')
 	  }
 	  rdsExtra.rt = msg.data; refreshRdsModal()
 	  break
@@ -929,6 +939,18 @@ function handleMessage(msg) {
 	  if (hdDigital) setHDTextBox(true)
 	  break
   
+    case 'hdStation':
+      setHdStationInfo(msg.data)
+      break
+
+    case 'hdAlert':
+      showHdAlert(msg.data)
+      break
+
+    case 'hdPty':
+      setHdPty(msg.data)
+      break
+
     case 'hdPSD':
       hdCurrentTitle  = msg.data.title  || ''
       hdCurrentArtist = msg.data.artist || ''
@@ -1052,7 +1074,8 @@ function resetFmRdsUI() {
     Object.keys(rdsExtra).forEach(k => { rdsExtra[k] = (k === 'af') ? null : null })
     refreshRdsModal()
   }
-  const ids = ['fmPS', 'fmRT', 'fmStationTitle']
+  setFmRtText('-')
+  const ids = ['fmPS', 'fmStationTitle']
   ids.forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '-' })
   const piEl = document.getElementById('fmPI'); if (piEl) { piEl.dataset.pi = ''; updateFmdxLink() }
   const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = '-'

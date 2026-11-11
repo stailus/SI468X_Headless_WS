@@ -23,6 +23,7 @@
   "audio": "AUDIO",
   "subchannel": "Subcanal",
   "af_list": "Lista AF",
+  "favorites": "Favoritos",
   "mot_debug_log": "Registro MOT Debug",
   "save_log": "Guardar Registro",
   "scan_in_progress": "ESCANEO EN CURSO",
