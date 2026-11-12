@@ -351,6 +351,7 @@ function handleMessage(msg) {
   switch(msg.type) {
 
     case 'fullState':
+      if (typeof setHdRadioOn === 'function') setHdRadioOn(msg.hdRadioEnabled === true)
       if (msg.uiLang && typeof I18N !== 'undefined' && !localStorage.getItem('ui_lang')) {
         I18N.set(msg.uiLang, false)
       }
@@ -490,6 +491,9 @@ function handleMessage(msg) {
 	  }
       break
 
+    case 'hdRadioEnabled':
+      if (typeof setHdRadioOn === 'function') setHdRadioOn(msg.data === true)
+      break
     case 'motDebug':
       appendDebugLog(msg.data)
       break

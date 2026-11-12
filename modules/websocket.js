@@ -355,6 +355,7 @@ function initWebSocket(server) {
       hasSlideshow:    !!state.slideshow,
       fmBandscan:      state.fmBandscan || null,
       rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
+      hdRadioEnabled:  cfg.fm?.hd?.enabled === true, // tab-ul HD Radio din "More Info"
       deemph:          getDeemph(),
       uiTheme:         config.ui?.theme || 'cyan',
       serverName:      cfg.server?.name || 'Si468X Webserver',

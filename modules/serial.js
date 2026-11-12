@@ -250,11 +250,19 @@ let epgPktCount = 0;
 let epgStartTime = 0;
 
 // Decodare linie seriala citita ca latin1: ASCII trece direct; daca bytes-ii
-// formeaza UTF-8 valid -> UTF-8; altfel raman Latin-1 (deja corecti ca string).
+// formeaza UTF-8 valid -> UTF-8; altfel sunt tratati ca Windows-1252.
+// Windows-1252 = Latin-1 + caracterele tipografice din zona 0x80-0x9F
+// (0x92 = apostrof ’, 0x93/0x94 = ghilimele “ ”, 0x96 = –, 0x85 = …), pe care
+// multe statii HD Radio le trimit in titlu/artist. Citite ca Latin-1 pur ele
+// devin caractere de control invizibile in browser, dar afisate ca semne
+// ciudate in Android Auto. Ce ramane caracter de control se elimina.
 const _utf8Strict = new TextDecoder('utf-8', { fatal: true })
+const _cp1252 = new TextDecoder('windows-1252')
 function decodeSerialLine(raw) {
   if (!/[\x80-\xFF]/.test(raw)) return raw
-  try { return _utf8Strict.decode(Buffer.from(raw, 'latin1')) } catch (e) { return raw }
+  const bytes = Buffer.from(raw, 'latin1')
+  try { return _utf8Strict.decode(bytes) } catch (e) {}
+  return _cp1252.decode(bytes).replace(/[\u0080-\u009F]/g, '')
 }
 
 function getServiceType(id) {
