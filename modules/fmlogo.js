@@ -113,6 +113,19 @@ function lookup(freqKhz, pi, ps, lat, lon) {
   return best
 }
 
+// ITU-ul celui mai apropiat emitator din baza (tara receptorului)
+let ituCache = null
+function localItu(lat, lon) {
+  if (ituCache && ituCache.ts === dbTs) return ituCache.itu
+  let best = null, bestD = Infinity
+  for (const list of index?.values() || []) for (const c of list) {
+    const d = haversine(lat, lon, c.la, c.lo)
+    if (d < bestD) { bestD = d; best = c.i }
+  }
+  ituCache = { ts: dbTs, itu: best }
+  return best
+}
+
 function programSlug(station) {
   return station
     .replace(/R\./g, 'Radio ')
@@ -141,6 +154,7 @@ async function fetchLogo(itu, pi, station) {
       return file
     } catch (e) { /* urmatorul URL */ }
   }
+  info(`[FMLOGO] Fara logo pt ${pi} (${itu} ${station}), incercat: ${urls.join(' ')}`)
   return null
 }
 
@@ -150,8 +164,14 @@ async function resolveLogo(freqKhz, pi) {
   if (!lat && !lon) throw new Error('fara locatie')    // nu se retine ca negativ
   if (!(await ensureDb(lat, lon))) throw new Error('baza fmdx indisponibila')
   const ps = Number(state.fmFreq) === freqKhz ? (state.fmPS || '') : ''
-  const m = lookup(freqKhz, pi, ps, lat, lon)
-  if (!m) return null
+  let m = lookup(freqKhz, pi, ps, lat, lon)
+  if (!m) {
+    // PI-ul nu e in baza fmdx (ex. PI nestandard) -> incearca direct {ITU local}/{PI}
+    const itu = localItu(lat, lon)
+    if (!itu) return null
+    info(`[FMLOGO] PI ${pi} @${freqKhz} negasit in fmdx -> incerc ${itu}/${pi}`)
+    m = { i: itu, n: '' }
+  }
   for (const ext of ['svg', 'png']) {                 // deja in cache pe disc?
     const f = path.join(LOGO_DIR, `${m.i.toUpperCase()}_${pi}.${ext}`)
     if (fs.existsSync(f)) return f

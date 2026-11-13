@@ -136,7 +136,7 @@ function buildFmTextArtwork(label, sublabel) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 
-const fmLogoMissing = {}   // /fmlogo?... fara logo (404) -> nu mai cere
+const fmLogoMissing = {}   // /fmlogo?... fara logo (404) -> nu mai cere 10 min
 let fmLogoProbing = ''
 
 function setFmFallbackArtwork() {
@@ -159,7 +159,7 @@ function setFmFallbackArtwork() {
   // 1) logo online (identificare emitator dupa frecventa + PI, ca in aplicatia Android)
   const piUp = pi.toUpperCase()
   const onlineLogo = /^[0-9A-F]{4}$/.test(piUp) && piUp !== '0000' ? `/fmlogo?freq=${fmFreqKHz}&pi=${piUp}` : ''
-  if (onlineLogo && fmLogoMissing[onlineLogo] !== true) candidates.push(onlineLogo)
+  if (onlineLogo && !(Date.now() - (fmLogoMissing[onlineLogo] || 0) < 600000)) candidates.push(onlineLogo)
   // 2) logo-uri locale din /images/fm-logos/ (optional)
   if (FM_LOGO_LOOKUP) {
     const names = [piUp, freqDash, freqCompact, slugForArtwork(station)].filter(Boolean)
@@ -204,7 +204,7 @@ function setFmFallbackArtwork() {
       window.Si468xMediaSession?.update?.()
     }
     probe.onerror = () => {
-      if (src === onlineLogo) fmLogoMissing[onlineLogo] = true
+      if (src === onlineLogo) fmLogoMissing[onlineLogo] = Date.now()
       tryNext()
     }
     probe.src = src
