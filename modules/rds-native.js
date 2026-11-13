@@ -4,7 +4,7 @@
 // (https://github.com/LucasGallone/RDSExpert), licenta GPL-3.0.
 // Acest fisier ramane sub GPL-3.0; pastrati atribuirea de mai sus.
 //
-// Acopera: PI (cu confirmare), PS, RT A/B, AF (metoda A), TP, TA, MS, PTY,
+// Acopera: PI (cu confirmare), PS (validat), RT A/B (doar complet), AF (metoda A), TP, TA, MS, PTY,
 // DI, ECC (1A), CT (4A), PTYN (10A), RT+ (ODA 4BD7).
 
 'use strict'
@@ -79,14 +79,32 @@ function decodeRdsByte(b) {
 }
 
 // ── Render buffer hibrid UTF-8 / G2 (portat: renderRdsBuffer) ────────────────
-function renderBuffer(chars, isRt, isPs) {
+// isUtf8Only: eRT / Long PS — daca sunt octeti > 127 decodam UTF-8 "lax" (bucatile
+// incomplete devin spatiu), ca sa nu apara caractere G2 gresite in timpul receptiei.
+function _hasValidUtf8Seq(bytes) {
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]
+    if (i < bytes.length - 1 && b >= 0xC2 && b <= 0xDF && (bytes[i + 1] & 0xC0) === 0x80) return true
+    if (i < bytes.length - 2 && b >= 0xE0 && b <= 0xEF && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80) return true
+    if (i < bytes.length - 3 && b >= 0xF0 && b <= 0xF4 && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80 && (bytes[i + 3] & 0xC0) === 0x80) return true
+  }
+  return false
+}
+
+function renderBuffer(chars, isRt, isPs, isUtf8Only = false) {
   const bytes = Uint8Array.from(chars, c => (c ? c.charCodeAt(0) : 0x20))
   const hasHigh = bytes.some(b => b > 127)
+  const fixCtl = decoded => (isRt ? decoded : decoded.replace(isPs ? /[\x00-\x1F]/g : /\0/g, isPs ? '-' : ' '))
   if (hasHigh) {
+    const loose = () => fixCtl(new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/\uFFFD/g, ' '))
+    if (isUtf8Only) return loose()
     try {
-      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-      return isRt ? decoded : decoded.replace(isPs ? /[\x00-\x1F]/g : /\0/g, isPs ? '-' : ' ')
-    } catch (e) { /* nu e UTF-8 valid — cadem pe G2 */ }
+      return fixCtl(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch (e) {
+      // UTF-8 incomplet (inca se receptioneaza) daca exista macar o secventa valida
+      if (_hasValidUtf8Seq(bytes)) return loose()
+      /* altfel nu e UTF-8 — cadem pe G2 */
+    }
   }
   let out = ''
   for (const b of bytes) {
@@ -113,18 +131,29 @@ class RdsDecoder {
     this.psBuffer = new Array(8).fill('\0')
     this.psMask   = new Array(8).fill(false)
     this.lastPs   = ''
+    // validare PS (RDSExpert): ciclu secvential 0->1->2->3, sau (doar pentru primul
+    // PS dupa PI) acelasi PS complet vazut de doua ori la rand
+    this.psSeqBuffer   = new Array(8).fill(' ')
+    this.psNextAddr    = 0
+    this.psValidation  = ''
+    this.psValidated   = false
 
     this.rtBuffer = [new Array(64).fill('\0'), new Array(64).fill('\0')]
+    this.rtMask   = [new Array(64).fill(false), new Array(64).fill(false)]
     this.rtFlag   = null
+    this.rtIs2B   = false
     this.lastRt   = ''
 
     this.afG3s     = new Set()
     this.lastAfKey = ''
 
     this.ptynBuffer = new Array(8).fill('\0')
+    this.ptynMask   = new Array(8).fill(false)
+    this.ptynFlag   = null
     this.lastPtyn   = ''
 
     this.lpsBuffer = new Array(32).fill('\0')
+    this.lpsMask   = new Array(32).fill(false)
     this.lastLps   = ''
 
     // eRT (enhanced RadioText, UTF-8, ODA 6552)
@@ -175,10 +204,12 @@ class RdsDecoder {
         this.currentPi = this.piCandidate
         // PI nou = statie noua: curatam tot ce e dependent de statie
         this.psBuffer.fill('\0'); this.psMask.fill(false); this.lastPs = ''
+        this.psSeqBuffer.fill(' '); this.psNextAddr = 0; this.psValidation = ''; this.psValidated = false
         this.rtBuffer[0].fill('\0'); this.rtBuffer[1].fill('\0'); this.lastRt = ''
+        this.rtMask[0].fill(false); this.rtMask[1].fill(false); this.rtIs2B = false
         this.afG3s.clear(); this.lastAfKey = ''
-        this.ptynBuffer.fill('\0'); this.lastPtyn = ''
-        this.lpsBuffer.fill('\0'); this.lastLps = ''
+        this.ptynBuffer.fill('\0'); this.ptynMask.fill(false); this.ptynFlag = null; this.lastPtyn = ''
+        this.lpsBuffer.fill('\0'); this.lpsMask.fill(false); this.lastLps = ''
         this.ertBuffer.fill('\0'); this.ertMask.fill(false); this.lastErt = ''
         this.ertOdaGroup = null; this.ertLastAbFlag = null
         this.ertPlusOdaGroup = null; this.ertPlusTags.clear()
@@ -233,35 +264,55 @@ class RdsDecoder {
         this.psBuffer[address * 2 + 1] = String.fromCharCode(c2)
         this.psMask[address * 2] = true
         this.psMask[address * 2 + 1] = true
-        // Construim PS folosind MASCA: pozitiile nesosite -> spatiu, cele sosite
-        // -> caracterul real. Asa NU confundam o cratima reala din nume (ex.
-        // "HRT-OS") cu markerul de segment lipsa. (Inainte inlocuiam toti '-' cu
-        // spatiu, ceea ce strica numele cu cratima.)
-        let ps
-        const psBytes = Uint8Array.from(this.psBuffer, c => (c ? c.charCodeAt(0) : 0x20))
-        if (psBytes.some(b => b > 127)) {
-          // posibil UTF-8: incercam decodare, cu spatiu pt segmente nesosite
-          try {
-            ps = new TextDecoder('utf-8', { fatal: true }).decode(psBytes)
-                   .split('').map((ch, i) => this.psMask[i] ? (ch.charCodeAt(0) >= 0x20 ? ch : ' ') : ' ').join('')
-          } catch (e) { ps = null }
+        // Validare (portat din RDSExpert, ca la istoricul lor de PS): PS-urile
+        // dinamice (care "deruleaza") nu mai produc nume amestecate din doua mesaje.
+        // a) ciclu complet 0->1->2->3 primit in ordine
+        if (address === 0) { this.psSeqBuffer.fill(' '); this.psNextAddr = 0 }
+        if (address === this.psNextAddr) {
+          this.psSeqBuffer[address * 2]     = String.fromCharCode(c1)
+          this.psSeqBuffer[address * 2 + 1] = String.fromCharCode(c2)
+          this.psNextAddr = (address + 1) % 4
+          if (address === 3) this._emitPs(this._renderPs(this.psSeqBuffer, null))
+        } else {
+          this.psNextAddr = 0
         }
-        if (ps == null) {
-          ps = ''
-          for (let i = 0; i < 8; i++) {
-            if (this.psMask[i]) {
-              const cc = this.psBuffer[i] ? this.psBuffer[i].charCodeAt(0) : 0x20
-              ps += (cc >= 0x20) ? decodeRdsByte(cc) : ' '
-            } else {
-              ps += ' '
-            }
-          }
+        // b) primul PS dupa PI (semnal slab, cicluri incomplete): acelasi PS
+        //    complet (toate segmentele) vazut de doua ori la rand
+        if (!this.psValidated && this.psMask.every(Boolean)) {
+          const full = this._renderPs(this.psBuffer, this.psMask)
+          if (full === this.psValidation) this._emitPs(full)
+          else this.psValidation = full
         }
-        if (ps !== this.lastPs) { this.lastPs = ps; this.emit('ps', ps) }
       }
     }
 
     if (isGroupA && !isNaN(g3)) this._afMethodA(g3)
+  }
+
+  // PS din 8 caractere; mask null = toate pozitiile prezente. Pozitiile lipsa ->
+  // spatiu (nu confundam o cratima reala, ex. "HRT-OS", cu segment lipsa).
+  _renderPs(buf, mask) {
+    const has = i => !mask || mask[i]
+    const bytes = Uint8Array.from(buf, c => (c ? c.charCodeAt(0) : 0x20))
+    if (bytes.some(b => b > 127)) {
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+          .split('').map((ch, i) => has(i) ? (ch.charCodeAt(0) >= 0x20 ? ch : ' ') : ' ').join('')
+      } catch (e) { /* nu e UTF-8 */ }
+    }
+    let ps = ''
+    for (let i = 0; i < 8; i++) {
+      const cc = has(i) && buf[i] ? buf[i].charCodeAt(0) : 0x20
+      ps += (cc >= 0x20) ? decodeRdsByte(cc) : ' '
+    }
+    return ps
+  }
+
+  _emitPs(ps) {
+    if (!ps.trim()) return
+    this.psValidated = true
+    this.psValidation = ps
+    if (ps !== this.lastPs) { this.lastPs = ps; this.emit('ps', ps) }
   }
 
   // ── AF metoda A (portat, simplificat la lista de frecvente FM) ────────────
@@ -301,20 +352,28 @@ class RdsDecoder {
     const address = g2 & 0x0F
     if (this.rtFlag !== null && flag !== this.rtFlag) {
       this.rtBuffer[flag].fill('\0') // toggle A/B = text nou (portat)
+      this.rtMask[flag].fill(false)
     }
     this.rtFlag = flag
-    const buf = this.rtBuffer[flag]
-    const put = (idx, b) => { if (idx < 64 && (b >= 0x20 || b === 0x0D)) buf[idx] = String.fromCharCode(b) }
+    this.rtIs2B = !isGroupA
+    const buf = this.rtBuffer[flag], mask = this.rtMask[flag]
+    const put = (idx, b) => { if (idx < 64) { buf[idx] = String.fromCharCode(b); mask[idx] = true } }
     if (isGroupA) {
       if (!isNaN(g3)) { put(address * 4,     (g3 >> 8) & 0xFF); put(address * 4 + 1, g3 & 0xFF) }
       if (!isNaN(g4)) { put(address * 4 + 2, (g4 >> 8) & 0xFF); put(address * 4 + 3, g4 & 0xFF) }
     } else {
       if (!isNaN(g4)) { put(address * 2,     (g4 >> 8) & 0xFF); put(address * 2 + 1, g4 & 0xFF) }
     }
-    let rt = renderBuffer(buf, true, false)
+    // Trimitem RT doar cand e complet (portat din RDSExpert): toate caracterele pana
+    // la terminatorul 0x0D, altfel toate 64 (2A) / 32 (2B). Fara texte pe jumatate.
+    const maxLen = this.rtIs2B ? 32 : 64
+    const term = buf.slice(0, maxLen).indexOf('\r')
+    const complete = mask.slice(0, term !== -1 ? term : maxLen).every(Boolean)
+    if (!complete) return
+    let rt = renderBuffer(buf.slice(0, maxLen), true, false)
     const cr = rt.indexOf('\r')
     if (cr !== -1) rt = rt.slice(0, cr)
-    rt = rt.replace(/\0/g, ' ').trimEnd()
+    rt = rt.replace(/[\0\x01-\x1F]/g, ' ').trimEnd()
     if (rt && rt !== this.lastRt) {
       this.lastRt = rt
       this.emit('rt', rt)
@@ -363,11 +422,17 @@ class RdsDecoder {
 
   // ── 10A: PTYN ─────────────────────────────────────────────────────────────
   _group10A(g2, g3, g4) {
+    const flag = (g2 >> 4) & 0x01
+    if (this.ptynFlag !== null && flag !== this.ptynFlag) {   // A/B schimbat = PTYN nou
+      this.ptynBuffer.fill('\0'); this.ptynMask.fill(false)
+    }
+    this.ptynFlag = flag
     const seg = g2 & 0x01
-    const put = (idx, b) => { if (b >= 0x20) this.ptynBuffer[idx] = String.fromCharCode(b) }
+    const put = (idx, b) => { this.ptynBuffer[idx] = String.fromCharCode(b); this.ptynMask[idx] = true }
     if (!isNaN(g3)) { put(seg * 4,     (g3 >> 8) & 0xFF); put(seg * 4 + 1, g3 & 0xFF) }
     if (!isNaN(g4)) { put(seg * 4 + 2, (g4 >> 8) & 0xFF); put(seg * 4 + 3, g4 & 0xFF) }
-    const ptyn = renderBuffer(this.ptynBuffer, false, false).trim()
+    if (!this.ptynMask.every(Boolean)) return               // doar PTYN complet
+    const ptyn = renderBuffer(this.ptynBuffer, false, false).replace(/[\x00-\x1F]/g, ' ').trim()
     if (ptyn && ptyn !== this.lastPtyn) { this.lastPtyn = ptyn; this.emit('ptyn', ptyn) }
   }
 
@@ -375,10 +440,16 @@ class RdsDecoder {
   _group15A(g2, g3, g4) {
     const idx = (g2 & 0x0F) * 4
     if (idx >= 32) return
-    const put = (i, b) => { if (i < 32 && b >= 0x20) this.lpsBuffer[i] = String.fromCharCode(b) }
+    const put = (i, b) => { if (i < 32) { this.lpsBuffer[i] = String.fromCharCode(b); this.lpsMask[i] = true } }
     if (!isNaN(g3)) { put(idx,     (g3 >> 8) & 0xFF); put(idx + 1, g3 & 0xFF) }
     if (!isNaN(g4)) { put(idx + 2, (g4 >> 8) & 0xFF); put(idx + 3, g4 & 0xFF) }
-    const lps = renderBuffer(this.lpsBuffer, false, false).replace(/\0/g, ' ').trim()
+    // complet = toate caracterele pana la 0x0D (sau toate 32)
+    const term = this.lpsBuffer.indexOf('\r')
+    if (!this.lpsMask.slice(0, term !== -1 ? term : 32).every(Boolean)) return
+    let lps = renderBuffer(this.lpsBuffer, false, false, true)
+    const cr = lps.indexOf('\r')
+    if (cr !== -1) lps = lps.slice(0, cr)
+    lps = lps.replace(/[\0\x01-\x1F]/g, ' ').trim()
     if (lps && lps !== this.lastLps) { this.lastLps = lps; this.emit('lps', lps) }
   }
 
@@ -387,12 +458,14 @@ class RdsDecoder {
     if (isNaN(g3) || isNaN(g4)) return
     const abFlag = (g2 >> 4) & 0x01
     const address = g2 & 0x0F
+    // text nou (A/B schimbat, sau adresa 0 dupa un mesaj terminat): golim si
+    // tag-urile eRT+ — altfel raman etichete ale textului vechi (portat)
     if (this.ertLastAbFlag !== null && this.ertLastAbFlag !== abFlag) {
-      this.ertBuffer.fill('\0'); this.ertMask.fill(false)
+      this.ertBuffer.fill('\0'); this.ertMask.fill(false); this.ertPlusTags.clear()
     }
     this.ertLastAbFlag = abFlag
     if (address === 0 && this.ertBuffer.includes('\r')) {
-      this.ertBuffer.fill('\0'); this.ertMask.fill(false)
+      this.ertBuffer.fill('\0'); this.ertMask.fill(false); this.ertPlusTags.clear()
     }
     const bytes = [(g3 >> 8) & 0xFF, g3 & 0xFF, (g4 >> 8) & 0xFF, g4 & 0xFF]
     const start = address * 4
@@ -403,7 +476,7 @@ class RdsDecoder {
     }
     this.ertMask[address] = true
     if (endReached || address >= 30) {
-      let ert = renderBuffer(this.ertBuffer, true, false)
+      let ert = renderBuffer(this.ertBuffer, true, false, true)
       const cr = ert.indexOf('\r')
       if (cr !== -1) ert = ert.slice(0, cr)
       ert = ert.replace(/\0/g, '').trim()

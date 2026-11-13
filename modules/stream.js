@@ -14,7 +14,7 @@ module.exports = function registerStream(app) {
     const encoding = getEncodingInfo(resolveRequestedCodec(codec))
     const emitter = encoders[encoding.codec]
     const ip = ipFromReq(req)
-    const clientId = registerClient('stream', req)
+    const clientId = registerClient('stream', req, { codec: encoding.codec })
     res.writeHead(200, {
       'Content-Type': encoding.contentType,
       'Transfer-Encoding': 'chunked',
