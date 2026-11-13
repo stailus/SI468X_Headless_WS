@@ -136,6 +136,9 @@ function buildFmTextArtwork(label, sublabel) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 
+const fmLogoMissing = {}   // /fmlogo?... fara logo (404) -> nu mai cere
+let fmLogoProbing = ''
+
 function setFmFallbackArtwork() {
   const FM_LOGO_LOOKUP = false // pune true cand ai logo-uri in /images/fm-logos/
   const artImg = document.getElementById('hdArtImg')
@@ -152,9 +155,20 @@ function setFmFallbackArtwork() {
 
   const freqDash = freq.replace(/\s*FM\s*$/i, '').replace('.', '-')
   const freqCompact = freq.replace(/\s*FM\s*$/i, '').replace('.', '')
-  const names = [pi.toUpperCase(), freqDash, freqCompact, slugForArtwork(station)].filter(Boolean)
   const candidates = []
-  names.forEach(name => ['png', 'jpg', 'jpeg', 'webp'].forEach(ext => candidates.push(`/images/fm-logos/${name}.${ext}`)))
+  // 1) logo online (identificare emitator dupa frecventa + PI, ca in aplicatia Android)
+  const piUp = pi.toUpperCase()
+  const onlineLogo = /^[0-9A-F]{4}$/.test(piUp) && piUp !== '0000' ? `/fmlogo?freq=${fmFreqKHz}&pi=${piUp}` : ''
+  if (onlineLogo && fmLogoMissing[onlineLogo] !== true) candidates.push(onlineLogo)
+  // 2) logo-uri locale din /images/fm-logos/ (optional)
+  if (FM_LOGO_LOOKUP) {
+    const names = [piUp, freqDash, freqCompact, slugForArtwork(station)].filter(Boolean)
+    names.forEach(name => ['png', 'jpg', 'jpeg', 'webp'].forEach(ext => candidates.push(`/images/fm-logos/${name}.${ext}`)))
+  }
+
+  // logo-ul e deja afisat sau se incarca -> nu mai incerca la fiecare update PS/RT
+  if (candidates.length && artImg.dataset.fallbackKey === `logo|${candidates[0]}` && artImg.style.display !== 'none') return
+  if (candidates.length && fmLogoProbing === candidates[0]) return
 
   let index = 0
   const useText = () => {
@@ -168,21 +182,31 @@ function setFmFallbackArtwork() {
     if (placeholder) placeholder.style.display = 'none'
     window.Si468xMediaSession?.update?.()
   }
+  // pana vine logo-ul (sau daca nu exista) se vede artwork-ul text
+  if (candidates.length && artImg.dataset.fallbackKey !== `logo|${candidates[0]}`) useText()
+  const first = candidates[0]
   const tryNext = () => {
-    if (!FM_LOGO_LOOKUP || index >= candidates.length) return useText()
+    if (index >= candidates.length) { fmLogoProbing = ''; return useText() }
     const src = candidates[index++]
+    fmLogoProbing = first
     const probe = new Image()
     probe.onload = () => {
-      if (artImg.dataset.fallbackKey === `logo|${src}` && artImg.style.display !== 'none') return
+      fmLogoProbing = ''
+      // intre timp s-a schimbat postul sau a venit imagine HD -> ignora
+      if (src === onlineLogo && !String(document.getElementById('fmPIGrid')?.textContent || '').toUpperCase().includes(piUp)) return
+      if (artImg.dataset.liveArt === 'true' && artImg.style.display !== 'none') return
       artImg.dataset.fallbackType = 'logo'
-      artImg.dataset.fallbackKey = `logo|${src}`
+      artImg.dataset.fallbackKey = `logo|${first}`
       artImg.dataset.liveArt = 'false'
       artImg.src = src
       artImg.style.display = 'block'
       if (placeholder) placeholder.style.display = 'none'
       window.Si468xMediaSession?.update?.()
     }
-    probe.onerror = tryNext
+    probe.onerror = () => {
+      if (src === onlineLogo) fmLogoMissing[onlineLogo] = true
+      tryNext()
+    }
     probe.src = src
   }
   tryNext()
