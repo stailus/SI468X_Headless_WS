@@ -153,9 +153,6 @@ function clearFmUiState() {
   state.hdSigList = {}
   state.hdArt = null
   state.hdLogo64 = null
-  state.hdStation = null
-  state.hdAlert = null
-  state.hdPty = null
 }
 
 function broadcastFmClear() {
@@ -272,6 +269,7 @@ function initWebSocket(server) {
   // Audio WS
   wssAudio.on('connection', (ws, req) => {
     const ip = ipFromReq(req)
+    const clientId = registerClient('audio-ws', req)
     info(`WS audio connected (${ip})`)
 
     const cfg = readConfig()
@@ -279,7 +277,6 @@ function initWebSocket(server) {
     let wanted = null
     try { wanted = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
     wanted = resolveRequestedCodec(wanted)
-    const clientId = registerClient('audio-ws', req, { codec: wanted })
     ws.send(JSON.stringify({ type: 'fallback', data: wanted }))
     info(`WS audio codec: ${wanted} (default ${defaultCodec})`)
 
@@ -347,7 +344,8 @@ function initWebSocket(server) {
     broadcast({ type: 'connectionCount', count: connectionCount })
 
     const defaultImg = fs.readFileSync('./public/images/default.jpg').toString('base64')
-    const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
+    const cfgPath = path.join(__dirname, '../config.json')
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
     const fullState = {
       type: 'fullState',
       ...state,
@@ -355,7 +353,6 @@ function initWebSocket(server) {
       hasSlideshow:    !!state.slideshow,
       fmBandscan:      state.fmBandscan || null,
       rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
-      hdRadioEnabled:  cfg.fm?.hd?.enabled === true, // tab-ul HD Radio din "More Info"
       deemph:          getDeemph(),
       uiTheme:         config.ui?.theme || 'cyan',
       serverName:      cfg.server?.name || 'Si468X Webserver',
@@ -405,9 +402,6 @@ function initWebSocket(server) {
       hdSigList:        state.hdSigList        || {},
       hdArt:            state.hdArt            || null,
       hdLogo64:         state.hdLogo64         || null,
-      hdStation:        state.hdStation        || null,
-      hdAlert:          state.hdAlert          || null,
-      hdPty:            state.hdPty            || null,
 	  }
 
 /*

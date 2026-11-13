@@ -1034,7 +1034,9 @@ async function loadCurrentConfig() {
   const fmEl = document.getElementById('fmEnabled')
   document.getElementById('autoScanEnabled').checked = currentConfig.scan?.autoScanOnStart === true
   if (currentConfig.chipType) {
-    document.getElementById('setupSubtitle').textContent = 'Your device uses a Si' + currentConfig.chipType + ' chip — settings saved to config.json'
+    const fw = currentConfig.chipFw || {}
+    const fwTxt = (fw.dab ? ' · DAB FW ' + fw.dab : '') + (fw.fm ? ' · FM/HD FW ' + fw.fm : '')
+    document.getElementById('setupSubtitle').textContent = 'Your device uses a Si' + currentConfig.chipType + ' chip' + fwTxt + ' — settings saved to config.json'
   }
   document.getElementById('fmSeekRssi').value = currentConfig.fm?.seek?.rssiThreshold ?? 17
   document.getElementById('fmSeekSnr').value = currentConfig.fm?.seek?.snrThreshold ?? 3
@@ -1724,7 +1726,7 @@ function registerSetup(app) {
   app.post('/setup/save', requireAuth, express.json(), (req, res) => {
     try {
       const existing = readConfig()
-      saveConfig({ ...req.body, auth: existing.auth })
+      saveConfig({ ...req.body, auth: existing.auth, chipFw: existing.chipFw })
       // Regiune RDS schimbata -> de-emfaza trece pe implicitul noii regiuni
       // (RBDS = 75us, RDS = 50us); utilizatorul o poate schimba apoi din pagina
       const oldRegion = existing.rds?.region === 'rbds' ? 'rbds' : 'rds'

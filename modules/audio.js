@@ -108,7 +108,6 @@ function startAudio() {
 
   } else if (process.platform === 'darwin') {
     arecord = spawn('sox', [
-      '-q', '-V1',
       '-t', 'coreaudio', config.audio.device,
       '-t', 'raw',
       '-r', String(config.audio.sampleRate),
@@ -117,10 +116,6 @@ function startAudio() {
       '-c', String(config.audio.channels),
       '-'
     ])
-    // Svuota stderr di sox: se nessuno lo legge, il buffer si riempie e sox
-    // si blocca senza uscire (audio fermo, nessun errore nel log).
-    let soxErrTail = ''
-    arecord.stderr.on('data', d => { soxErrTail = (soxErrTail + d.toString()).slice(-400) })
 
     ffmpeg = spawn(FFMPEG_BIN, [
       '-fflags', '+nobuffer+flush_packets',
@@ -158,11 +153,6 @@ function startAudio() {
       '-i', 'pipe:0',
       ...outputs
     ], { stdio })
-
-    // Svuota stderr di arecord (es. avvisi "overrun!!!"): se nessuno lo legge,
-    // il buffer si riempie e arecord si blocca senza uscire.
-    let arecErrTail = ''
-    arecord.stderr.on('data', d => { arecErrTail = (arecErrTail + d.toString()).slice(-400) })
 
     arecord.stdout.pipe(ffmpeg.stdin)
     arecord.on('close', () => cleanup('arecord closed'))

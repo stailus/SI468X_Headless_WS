@@ -430,6 +430,22 @@ function initSerial() {
       return
     }
 
+    // Versiunea firmware a chipului: "$DBG FW dab_radio 6.0.9" / "$DBG FW fmhd_radio 5.3.3"
+    // (trimisa de FW la fiecare pornire de mod) -> salvata in config.json ca chipFw.{dab,fm}
+    const fwm = line.match(/^\$DBG FW (dab_radio|fmhd_radio) (\d+\.\d+\.\d+)/)
+    if (fwm) {
+      const key = fwm[1] === 'dab_radio' ? 'dab' : 'fm'
+      state.chipFw = { ...(state.chipFw || {}), [key]: fwm[2] }
+      try {
+        const cfg = JSON.parse(fs.readFileSync('./config.json', 'utf8'))
+        if (cfg.chipFw?.[key] !== fwm[2]) {
+          cfg.chipFw = { ...(cfg.chipFw || {}), [key]: fwm[2] }
+          fs.writeFileSync('./config.json', JSON.stringify(cfg, null, 2))
+        }
+      } catch(e) {}
+      broadcast({ type: 'chipFw', data: state.chipFw })
+    }
+
     if (line.startsWith('$CHIP=')) {
       const chipType = parseInt(line.slice(6).trim())
       state.chipType = chipType
