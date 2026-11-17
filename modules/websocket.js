@@ -582,6 +582,7 @@ function initWebSocket(server) {
           port.write(`HDPROG=${prog}\n`)
           broadcast({ type: 'hdProgram', data: prog })
 		  broadcast({ type: 'hdArtClear' })
+		  require('./hdlogos').showCached(state, broadcast, 'program')
         }
       }
 

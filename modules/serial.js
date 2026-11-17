@@ -35,6 +35,7 @@ const { setSerialPort: setScannerPort } = require('./scanner')
 const { info, warn, error } = require('./logger')
 const { initRds, rdsParseString, rdsClear } = require('./rds')
 const { getLastState, saveLastState, getDeemph } = require('./laststate')
+const hdLogos = require('./hdlogos')
 
 const SERIAL_LOG_TO_FILE = true
 const SERIAL_LOG_TO_FILE_SLIDESHOW = false
@@ -446,6 +447,13 @@ function initSerial() {
       broadcast({ type: 'chipFw', data: state.chipFw })
     }
 
+    // Calibrare acord intrare DAB (comanda ANTCAL) -> modules/antcal.js
+    if (line.startsWith('$CAL=')) {
+      try { require('./antcal').handleCalLine(line) } catch(e) {}
+    } else if (line.startsWith('$DBG ')) {
+      try { require('./antcal').handleDbgLine(line) } catch(e) {}
+    }
+
     if (line.startsWith('$CHIP=')) {
       const chipType = parseInt(line.slice(6).trim())
       state.chipType = chipType
@@ -611,6 +619,7 @@ function initSerial() {
 	      state.hdLogo64 = null
 	      broadcast({ type: 'hdProgram', data: prog })
 	      broadcast({ type: 'hdArtClear' })
+	      hdLogos.showCached(state, broadcast, 'fallback')
 	    }
 	  }
 	  return
@@ -666,6 +675,9 @@ function initSerial() {
 	    broadcast({ type: 'hdProgram', data: 0 })
 	    broadcast({ type: 'hdPSD', data: { title: '', artist: '' } })
 	  }
+
+	  // HD tocmai prins -> logo-ul din cache pana vine cel transmis (minute)
+	  if (!wasDigital && newDigital) hdLogos.showCached(state, broadcast, 'acq')
 
 	  broadcast({ type: 'hdStatus', data: {
 		logo:    state.hdLogo,
@@ -831,6 +843,12 @@ function initSerial() {
       return
     }
 
+    // Numele original al imaginii HD care urmeaza (FW nou)
+    if (line.startsWith('$HDNAME=')) {
+      hdLogos.noteName(line)
+      return
+    }
+
     // Imagini HD: $M=HDART=<1|2>[,LOT=<id>],BASE64=...  /  $M=HDLOGO=...
     // (1 = JPEG, 2 = PNG; LOT e trimis de firmware-ul nou, optional)
     const hdImg = line.match(/^\$M=(HDART|HDLOGO|HDEXTRA)=(\d)(?:,LOT=(\d+))?,BASE64=(.*)$/)
@@ -853,7 +871,10 @@ function initSerial() {
       if (buf) {
         broadcast({ type: isArt ? 'hdArt' : 'hdLogo', data: buf, mime, lot })
         if (isArt) saveHdArt(buf, mime, lot)
-        else       saveHdImage('logo', buf, mime, false, 'logo')
+        else {
+          saveHdImage('logo', buf, mime, false, 'logo')
+          hdLogos.onLogo(state.fmFreq, state.hdCurrentProgram || 0, buf, mime, lot)
+        }
       }
       return
     }
@@ -966,6 +987,20 @@ function initSerial() {
           }
         }
       }
+      return
+    }
+
+    // SID-ul fiecarui serviciu din lista: "$SIDS=0:D201;1:D202;..." (firmware nou, dupa fiecare $L)
+    if (line.startsWith('$SIDS=')) {
+      if (!state.servicesMap) state.servicesMap = {}
+      line.slice(6).split(';').forEach(p => {
+        const [idx, sid] = p.split(':')
+        if (!sid) return
+        const svc = (state.servicesList || []).find(s => String(s.id) === String(idx).trim())
+        if (!svc) return
+        svc.sid = sid.trim().toUpperCase()
+        if (svc.name) state.servicesMap[svc.sid] = svc.name
+      })
       return
     }
 

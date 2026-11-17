@@ -189,7 +189,7 @@ function renderServiceInfo(info) {
   container.innerHTML = ''
 
   Object.entries(info).forEach(([key, value]) => {
-    if (key === "ID" || key === "TYPE") return
+    if (key === "ID" || key === "TYPE" || key === "COMPID") return   // COMPID: doar pentru clienti externi
 
     let displayValue = value
     let extraClass = "svc-info-value"

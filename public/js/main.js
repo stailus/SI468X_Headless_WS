@@ -424,7 +424,7 @@ function handleMessage(msg) {
       // FM fullState
       if (msg.mode) setMode(msg.mode)
       if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); applyFmStationPreset(fmFreqKHz); drawFmSpectrum() }
-      if (msg.fmPI)   { const el = document.getElementById('fmPI'); if (el) { el.dataset.pi = msg.fmPI; updateFmdxLink() } const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = msg.fmPI; setFmFallbackArtwork() }
+      if (msg.fmPI)   { const el = document.getElementById('fmPI'); if (el) { el.dataset.pi = msg.fmPI; updateFmdxLink() } const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = msg.fmPI; setFmFallbackArtwork(); if (typeof fmFavNoteName === 'function') fmFavNoteName() }
       if (msg.fmPI) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
       if (msg.fmPS)   { const el = document.getElementById('fmPS'); if (el) el.textContent = msg.fmPS; const t = document.getElementById('fmStationTitle'); if (t && !hdDigital) t.textContent = msg.fmPS; setFmFallbackArtwork() }
       if (msg.fmPS) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }

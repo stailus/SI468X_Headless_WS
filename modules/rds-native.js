@@ -116,6 +116,8 @@ function renderBuffer(chars, isRt, isPs, isUtf8Only = false) {
 }
 
 // ── Decodorul propriu-zis ─────────────────────────────────────────────────────
+const RT_PLUS_STALE_MS = 60000   // tag RT+ neretransmis atata timp = scos din lista
+
 class RdsDecoder {
   // emit(tip, valoare) — apelat la fiecare schimbare
   constructor(emit) {
@@ -145,6 +147,7 @@ class RdsDecoder {
     this.lastRt   = ''
 
     this.afG3s     = new Set()
+    this.afPending = new Map()
     this.lastAfKey = ''
 
     this.ptynBuffer = new Array(8).fill('\0')
@@ -174,6 +177,7 @@ class RdsDecoder {
 
     this.rtPlusOdaGroup = null
     this.rtPlusTags = new Map()
+    this.rtPlusPending = new Map()
     this.rtPlusItemRunning = false
     this.rtPlusItemToggle  = false
   }
@@ -185,12 +189,20 @@ class RdsDecoder {
     if (s.length < 16 || !/^[0-9A-Fa-f]+$/.test(s.slice(0, 16))) return
     const ble = s.length >= 18 ? parseInt(s.slice(16, 18), 16) : 0
     const blk = []
+    // nivel de eroare per bloc: 0 = fara erori, 1 = 1-2 biti corectati,
+    // 2 = 3-5 biti corectati (des corectat gresit), 3 = necorectabil
+    this._err = [0, 0, 0, 0]
     for (let i = 0; i < 4; i++) {
       const err = (ble >> (6 - i * 2)) & 0x03
+      this._err[i] = err
       blk.push(err === 3 ? NaN : parseInt(s.slice(i * 4, i * 4 + 4), 16))
     }
     this.parseGroup(blk[0], blk[1], blk[2], blk[3])
   }
+
+  // Bloc "curat" (max 1-2 biti corectati). AF si RT+ nu au nicio alta validare, deci
+  // un bloc corectat gresit ar adauga frecvente/tag-uri false care raman pe ecran.
+  _ok(i) { return ((this._err && this._err[i]) || 0) <= 1 }
 
   parseGroup(g1, g2, g3, g4) {
     if (isNaN(g1) || isNaN(g2)) return
@@ -207,13 +219,13 @@ class RdsDecoder {
         this.psSeqBuffer.fill(' '); this.psNextAddr = 0; this.psValidation = ''; this.psValidated = false
         this.rtBuffer[0].fill('\0'); this.rtBuffer[1].fill('\0'); this.lastRt = ''
         this.rtMask[0].fill(false); this.rtMask[1].fill(false); this.rtIs2B = false
-        this.afG3s.clear(); this.lastAfKey = ''
+        this.afG3s.clear(); this.lastAfKey = ''; if (this.afPending) this.afPending.clear()
         this.ptynBuffer.fill('\0'); this.ptynMask.fill(false); this.ptynFlag = null; this.lastPtyn = ''
         this.lpsBuffer.fill('\0'); this.lpsMask.fill(false); this.lastLps = ''
         this.ertBuffer.fill('\0'); this.ertMask.fill(false); this.lastErt = ''
         this.ertOdaGroup = null; this.ertLastAbFlag = null
         this.ertPlusOdaGroup = null; this.ertPlusTags.clear()
-        this.rtPlusOdaGroup = null; this.rtPlusTags.clear()
+        this.rtPlusOdaGroup = null; this.rtPlusTags.clear(); if (this.rtPlusPending) this.rtPlusPending.clear()
         this.emit('pi', this.currentPi)
         this.emit('af', [])
       }
@@ -228,7 +240,7 @@ class RdsDecoder {
     if (groupTypeVal === 0 || groupTypeVal === 1) this._group0(g2, g3, g4, groupTypeVal === 0)
     else if (groupTypeVal === 2 && !isNaN(g3)) this._group1A(g2, g3, g4)            // 1A
     else if (groupTypeVal === 4 || groupTypeVal === 5) this._group2(g2, g3, g4, groupTypeVal === 4) // 2A/2B
-    else if (groupTypeVal === 6 && !isNaN(g3) && !isNaN(g4)) this._group3A(g2, g3, g4) // 3A
+    else if (groupTypeVal === 6 && !isNaN(g3) && !isNaN(g4)) { if (this._ok(1) && this._ok(2) && this._ok(3)) this._group3A(g2, g3, g4) } // 3A
     else if (groupTypeVal === 8 && !isNaN(g3) && !isNaN(g4)) this._group4A(g2, g3, g4) // 4A
     else if (groupTypeVal === 20) this._group10A(g2, g3, g4)                        // 10A
     else if (groupTypeVal === 30) this._group15A(g2, g3, g4)                        // 15A Long PS
@@ -236,10 +248,10 @@ class RdsDecoder {
       this._ert(g2, g3, g4)                                                        // eRT
     }
     else if (this.ertPlusOdaGroup !== null && groupTypeVal === this.ertPlusOdaGroup && (groupTypeVal & 1) === 0) {
-      this._ertPlus(g2, g3, g4)                                                    // eRT+
+      if (this._ok(1) && this._ok(2) && this._ok(3)) this._ertPlus(g2, g3, g4)                                                    // eRT+
     }
     else if (this.rtPlusOdaGroup !== null && groupTypeVal === this.rtPlusOdaGroup && (groupTypeVal & 1) === 0) {
-      this._rtPlus(g2, g3, g4)
+      if (this._ok(1)) this._rtPlus(g2, g3, g4)
     }
   }
 
@@ -286,7 +298,7 @@ class RdsDecoder {
       }
     }
 
-    if (isGroupA && !isNaN(g3)) this._afMethodA(g3)
+    if (isGroupA && !isNaN(g3) && this._ok(1) && this._ok(2)) this._afMethodA(g3)
   }
 
   // PS din 8 caractere; mask null = toate pozitiile prezente. Pozitiile lipsa ->
@@ -318,6 +330,16 @@ class RdsDecoder {
   // ── AF metoda A (portat, simplificat la lista de frecvente FM) ────────────
   _afMethodA(g3) {
     if (this.afG3s.has(g3)) return
+    // o pereche AF e acceptata abia cand a fost receptionata identic de 2 ori
+    // (lista AF se repeta ciclic; o pereche aparuta o singura data e eroare de receptie)
+    if (!this.afPending) this.afPending = new Map()
+    const seen = (this.afPending.get(g3) || 0) + 1
+    if (seen < 2) {
+      if (this.afPending.size > 300) this.afPending.clear()
+      this.afPending.set(g3, seen)
+      return
+    }
+    this.afPending.delete(g3)
     this.afG3s.add(g3)
     const decodeAf = c => (c >= 1 && c <= 204) ? (87.5 + c * 0.1).toFixed(1) : null
     const isHeader = v => v >= 224 && v <= 249
@@ -532,20 +554,35 @@ class RdsDecoder {
   // ── RT+ (grupul de aplicatie inregistrat prin 3A/4BD7) — portat ───────────
   _rtPlus(g2, g3, g4) {
     const g2Spare = g2 & 0x07
-    this.rtPlusItemToggle  = !!((g2 >> 4) & 0x01)
+    if (!this.rtPlusPending) this.rtPlusPending = new Map()
+    const toggle = !!((g2 >> 4) & 0x01)
+    // bitul "item toggle" se schimba la piesa noua -> tag-urile vechi nu mai sunt valabile
+    if (toggle !== this.rtPlusItemToggle) { this.rtPlusTags.clear(); this.rtPlusPending.clear() }
+    this.rtPlusItemToggle  = toggle
     this.rtPlusItemRunning = !!((g2 >> 3) & 0x01)
     const processTag = (id, start, len) => {
       if (id === 0) return
+      const cur = this.rtPlusTags.get(id)
+      if (cur && cur.start === start && cur.length === len) { cur.ts = Date.now(); return }
+      // tag nou/schimbat: acceptat abia la a 2-a receptie identica
+      const key = `${id}|${start}|${len}`
+      const seen = (this.rtPlusPending.get(key) || 0) + 1
+      if (seen < 2) {
+        if (this.rtPlusPending.size > 100) this.rtPlusPending.clear()
+        this.rtPlusPending.set(key, seen)
+        return
+      }
+      this.rtPlusPending.delete(key)
       this.rtPlusTags.set(id, { contentType: id, start, length: len,
         label: RT_PLUS_LABELS[id] || `TAG ${id}`, text: '', ts: Date.now() })
     }
-    if (!isNaN(g3)) {
+    if (!isNaN(g3) && this._ok(2)) {
       const t1 = (g2Spare << 3) | ((g3 >> 13) & 0x07)
       if (t1 !== 0 && ((g3 >> 7) & 0x3F) + ((g3 >> 1) & 0x3F) < 70) {
         processTag(t1, (g3 >> 7) & 0x3F, (g3 >> 1) & 0x3F)
       }
     }
-    if (!isNaN(g4)) {
+    if (!isNaN(g3) && !isNaN(g4) && this._ok(2) && this._ok(3)) {
       const t2 = ((g3 & 0x01) << 5) | ((g4 >> 11) & 0x1F)
       if (t2 !== 0 && ((g4 >> 5) & 0x3F) + (g4 & 0x1F) < 70) {
         processTag(t2, (g4 >> 5) & 0x3F, g4 & 0x1F)
@@ -557,6 +594,11 @@ class RdsDecoder {
   _resolveRtPlus() {
     if (this.rtPlusTags.size === 0) return
     let changed = false
+    // tag-urile reale se retransmit la cateva secunde; unul nereimprospatat e vechi -> il scoatem
+    const now = Date.now()
+    for (const [id, tag] of this.rtPlusTags) {
+      if (now - tag.ts > RT_PLUS_STALE_MS) { this.rtPlusTags.delete(id); if (tag.text) changed = true }
+    }
     for (const tag of this.rtPlusTags.values()) {
       const text = this.lastRt.substr(tag.start, tag.length + 1).trim()
       if (text && text !== tag.text) { tag.text = text; changed = true }
@@ -565,13 +607,11 @@ class RdsDecoder {
       const tags = [...this.rtPlusTags.values()]
         .filter(t => t.text)
         .map(t => ({ type: t.contentType, label: t.label, text: t.text }))
-      if (tags.length) {
-        this.emit('rtplus', {
-          tags,
-          itemRunning: this.rtPlusItemRunning,
-          itemToggle:  this.rtPlusItemToggle
-        })
-      }
+      this.emit('rtplus', {
+        tags,
+        itemRunning: this.rtPlusItemRunning,
+        itemToggle:  this.rtPlusItemToggle
+      })
     }
   }
 }

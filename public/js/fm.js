@@ -381,7 +381,33 @@ function saveFmFavs(favs) {
   try { localStorage.setItem('fmFavs', JSON.stringify(favs)) } catch {}
 }
 
+// ── RBDS (America de Nord): indicativul postului (ex. WCBS) calculat din PI — NRSC-4, anexa D ──
+const RBDS_3LETTER = {'99A5':'KBW','99A6':'KCY','9990':'KDB','99A7':'KDF','9950':'KEX','9951':'KFH','9952':'KFI','9953':'KGA','9991':'KGB','9954':'KGO','9955':'KGU','9956':'KGW','9957':'KGY','99AA':'KHQ','9958':'KID','9959':'KIT','995A':'KJR','995B':'KLO','995C':'KLZ','995D':'KMA','995E':'KMJ','995F':'KNX','9960':'KOA','99AB':'KOB','9992':'KOY','9993':'KPQ','9964':'KQV','9994':'KSD','9965':'KSL','9966':'KUJ','9995':'KUT','9967':'KVI','9968':'KWG','9996':'KXL','9997':'KXO','996B':'KYW','9999':'WBT','996D':'WBZ','996E':'WDZ','996F':'WEW','999A':'WGH','9971':'WGL','9972':'WGN','9973':'WGR','999B':'WGY','9975':'WHA','9976':'WHB','9977':'WHK','9978':'WHO','999C':'WHP','999D':'WIL','997A':'WIP','99B3':'WIS','997B':'WJR','99B4':'WJW','99B5':'WJZ','997C':'WKY','997D':'WLS','997E':'WLW','999E':'WMC','999F':'WMT','9981':'WOC','99A0':'WOI','9983':'WOL','9984':'WOR','99A1':'WOW','99B9':'WRC','99A2':'WRR','99A3':'WSB','99A4':'WSM','9988':'WWJ','9989':'WWL'}
+function rbdsCallsign(piText) {
+  let pi = parseInt(String(piText || '').trim(), 16)
+  if (!/^[0-9A-Fa-f]{4}$/.test(String(piText || '').trim()) || isNaN(pi)) return ''
+  // coduri transmise modificat: AFxy -> xy00, A[1-9]yz -> [1-9]0yz
+  if ((pi & 0xFF00) === 0xAF00) pi = (pi & 0x00FF) << 8
+  if ((pi & 0xF000) === 0xA000 && ((pi >> 8) & 0xF) >= 1 && ((pi >> 8) & 0xF) <= 9) pi = (((pi >> 8) & 0xF) << 12) | (pi & 0x00FF)
+  const hex = pi.toString(16).toUpperCase().padStart(4, '0')
+  if (RBDS_3LETTER[hex]) return RBDS_3LETTER[hex]
+  let first, v
+  if (pi >= 0x1000 && pi <= 0x54A7) { first = 'K'; v = pi - 0x1000 }
+  else if (pi >= 0x54A8 && pi <= 0x994F) { first = 'W'; v = pi - 0x54A8 }
+  else return ''          // coduri de retea (B/D/E...), Canada etc. -> fara indicativ
+  const A = 65
+  return first + String.fromCharCode(A + Math.floor(v / 676), A + Math.floor((v % 676) / 26), A + (v % 26))
+}
+
 function currentFmFavName() {
+  // Pe RBDS numele favoritei e indicativul calculat din PI (WCBS, KQED...). Pana vine PI-ul
+  // nu punem nimic (se completeaza singur); daca PI-ul nu are indicativ, ramane numele obisnuit.
+  if (typeof RDS_REGION !== 'undefined' && RDS_REGION === 'rbds') {
+    const piTxt = String(document.getElementById('fmPIGrid')?.textContent || '').trim()
+    if (!/^[0-9A-Fa-f]{4}$/.test(piTxt) || piTxt === '0000') return ''
+    const call = rbdsCallsign(piTxt)
+    if (call) return call
+  }
   if (typeof hdDigital !== 'undefined' && hdDigital && typeof hdSigList !== 'undefined' && hdSigList[1]) return hdSigList[1]
   const ps = String((typeof rdsExtra !== 'undefined' && rdsExtra && rdsExtra.ps) || '').trim()
   return ps && ps !== '-' ? ps : ''
@@ -392,7 +418,7 @@ function toggleFmFav() {
   const favs = getFmFavs()
   const idx = favs.findIndex(f => f.khz === fmFreqKHz)
   if (idx >= 0) favs.splice(idx, 1)
-  else favs.push({ khz: fmFreqKHz, name: currentFmFavName() })
+  else favs.push({ khz: fmFreqKHz, name: currentFmFavName(), pi: currentFmFavPi() })
   favs.sort((a, b) => a.khz - b.khz)
   saveFmFavs(favs)
   updateFmFavUI()
@@ -403,13 +429,27 @@ function removeFmFav(khz) {
   updateFmFavUI()
 }
 
-// Completeaza numele unei favorite salvate inainte sa vina PS-ul / numele HD
+// PI-ul postului curent (pentru logo-ul favoritei), '' daca inca nu a venit
+function currentFmFavPi() {
+  const pi = String(document.getElementById('fmPIGrid')?.textContent || '').trim().toUpperCase()
+  return /^[0-9A-F]{4}$/.test(pi) && pi !== '0000' ? pi : ''
+}
+
+// Completeaza numele / PI-ul unei favorite salvate inainte sa vina PS-ul, numele HD sau PI-ul
 function fmFavNoteName() {
-  const name = currentFmFavName()
-  if (!name || !fmFreqKHz) return
+  if (!fmFreqKHz) return
   const favs = getFmFavs()
   const f = favs.find(x => x.khz === fmFreqKHz)
-  if (f && !f.name) { f.name = name; saveFmFavs(favs); updateFmFavUI() }
+  if (!f) return
+  const name = currentFmFavName()
+  const pi = currentFmFavPi()
+  let changed = false
+  // Pe RBDS: daca numele era indicativul calculat dintr-un PI care s-a dovedit gresit
+  // (prins de la postul anterior, imediat dupa tune), il recalculam din PI-ul corect.
+  const nameFromOldPi = !!(pi && f.pi && f.pi !== pi && f.name && f.name === rbdsCallsign(f.pi))
+  if ((!f.name || nameFromOldPi) && name) { f.name = name; changed = true }
+  if (pi && f.pi !== pi) { f.pi = pi; changed = true }
+  if (changed) { saveFmFavs(favs); updateFmFavUI() }
 }
 
 function updateFmFavUI() {
@@ -432,6 +472,17 @@ function updateFmFavUI() {
     const row = document.createElement('div')
     row.className = 'svc-scan-item fm-fav-item' + (f.khz === fmFreqKHz ? ' active' : '')
     row.onclick = () => tuneFmTo(f.khz)
+    // logo-ul postului (acelasi ca in zona de artwork), daca stim PI-ul si serverul il gaseste
+    const logo = document.createElement('span')
+    logo.className = 'fm-fav-logo'
+    if (f.pi) {
+      const img = document.createElement('img')
+      img.alt = ''
+      img.loading = 'lazy'
+      img.onerror = () => img.remove()
+      img.src = `/fmlogo?freq=${f.khz}&pi=${f.pi}`
+      logo.appendChild(img)
+    }
     const freq = document.createElement('span')
     freq.className = 'fm-fav-freq'
     freq.textContent = (f.khz / 1000).toFixed(1)
@@ -443,7 +494,7 @@ function updateFmFavUI() {
     del.title = 'Remove favorite'
     del.textContent = '\u2715'
     del.onclick = (e) => { e.stopPropagation(); removeFmFav(f.khz) }
-    row.append(freq, name, del)
+    row.append(logo, freq, name, del)
     list.appendChild(row)
   })
 }

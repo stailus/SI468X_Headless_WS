@@ -1695,6 +1695,9 @@ function registerSetup(app) {
     res.json({ ok: true })
   })
 
+  // Calibrare acord intrare DAB: /setup/antcal
+  require('./antcal').registerAntcal(app, requireAuth, express)
+
   // Setup page - protejat
   app.get('/setup', requireAuth, (req, res) => {
     res.send(setupHTML)

@@ -1065,6 +1065,8 @@ input[disabled] {
 .fm-fav-star { cursor: pointer; font-size: 20px; }
 .fm-fav-item { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 6px 8px; }
 .fm-fav-item.active { background: rgba(var(--accent-rgb),0.1); }
+.fm-fav-logo { flex-shrink: 0; width: 36px; height: 24px; display: flex; align-items: center; justify-content: center; }
+.fm-fav-logo img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 2px; }
 .fm-fav-freq { flex-shrink: 0; min-width: 44px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .fm-fav-del { flex-shrink: 0; color: var(--text-dim); font-size: 12px; padding: 0 2px; opacity: 0.6; }
 .fm-fav-del:hover { color: #ff6b6b; opacity: 1; }
