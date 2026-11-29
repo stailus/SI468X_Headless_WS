@@ -1,0 +1,1749 @@
+/* @skin-name: Modern
+   skins/modern.css (fost clean.css) — aspect liniștit: Titillium Web + Roboto Mono (locale), paleta antracit,
+   fara glow/gradienti, majuscule doar la etichetele mici. Aceleasi selectoare ca classic.css. */
+
+@font-face { font-family: 'Titillium Web'; font-weight: 300; font-display: swap; src: url(/fonts/titillium-web-300.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Titillium Web'; font-weight: 300; font-display: swap; src: url(/fonts/titillium-web-ext-300.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Titillium Web'; font-weight: 400; font-display: swap; src: url(/fonts/titillium-web-400.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Titillium Web'; font-weight: 400; font-display: swap; src: url(/fonts/titillium-web-ext-400.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Titillium Web'; font-weight: 600; font-display: swap; src: url(/fonts/titillium-web-600.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Titillium Web'; font-weight: 600; font-display: swap; src: url(/fonts/titillium-web-ext-600.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Titillium Web'; font-weight: 700; font-display: swap; src: url(/fonts/titillium-web-700.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Titillium Web'; font-weight: 700; font-display: swap; src: url(/fonts/titillium-web-ext-700.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 400; font-display: swap; src: url(/fonts/roboto-mono-400.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 400; font-display: swap; src: url(/fonts/roboto-mono-ext-400.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 500; font-display: swap; src: url(/fonts/roboto-mono-500.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 500; font-display: swap; src: url(/fonts/roboto-mono-ext-500.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 700; font-display: swap; src: url(/fonts/roboto-mono-700.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Roboto Mono'; font-weight: 700; font-display: swap; src: url(/fonts/roboto-mono-ext-700.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+
+:root {
+  /* fonturile skin-ului: folosite si de JS (template-uri, canvas) prin var()/skinFont() */
+  --font-display: 'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+  --font-mono:    'Roboto Mono', ui-monospace, monospace;
+  --font-ui:      'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+  --bg:        #1d1f24;
+  --bg2:       #25282e;
+  --bg3:       #2d3138;
+  --accent:    #58dbab;
+  --accent-rgb: 88,219,171;   /* componenta RGB a accentului, pt. rgba() */
+  --accent2:   #7fe3c0;
+  --accent3:   #ff8a65;
+  --border:    rgba(255,255,255,0.07);
+  --text:      #d5d9de;
+  --text-dim:  #9aa3ad;
+  --text-bright: #f3f5f7;
+  --green:     #00e676;
+  --red:       #e53935;
+  --warn:      #ffab40;
+  /* Culori semnal (spectru, badge-uri) — galben=mediu, verde=puternic */
+  --sig-weak:   #e74c3c;
+  --sig-mid:    #f1c40f;
+  --sig-strong: #2ecc71;
+  --border-strong: rgba(255,255,255,0.12);
+  --muted: #8b939c;
+  --spectrum-autoscale: 1;
+  --panel: #25282e;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  background:
+    none;
+}
+
+/* ===== HEADER ===== */
+.header {
+  padding: 14px 24px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(20px);
+}
+
+.header-logo {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.3px;
+  text-transform: none;
+}
+
+.header-logo span {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.build-badge {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.3px;
+  color: var(--muted);
+}
+
+.header-status {
+  gap: 16px;
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 0.3px;
+}
+
+/* ===== LAYOUT ===== */
+.layout {
+  padding: 20px;
+  gap: 16px;
+  margin: 0 auto;
+}
+/*
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr 1fr; }
+  .col-left { grid-column: 1; }
+  .col-center { grid-column: 1 / -1; }
+  .col-right { grid-column: 2; grid-row: 2; }
+}
+
+@media (max-width: 600px) {
+  .layout { grid-template-columns: 1fr; }
+  .col-right { grid-column: 1; grid-row: auto; }
+}
+*/
+
+/* ===== PANEL ===== */
+.panel {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.panel::before {
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.3;
+}
+
+.panel-title {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+  opacity: 0.7;
+}
+
+/* ===== SIGNAL GRAPH ===== */
+.signal-graph-wrap {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px 8px;
+}
+
+.signal-graph-header {
+  margin-bottom: 8px;
+}
+
+.signal-graph-title {
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: var(--accent);
+  letter-spacing: 0.8px;
+  opacity: 0.7;
+}
+
+.signal-graph-value {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent2);
+  letter-spacing: 0.3px;
+}
+
+.signal-graph-value span {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-left: 4px;
+}
+
+/* ===== TUNE DISPLAY ===== */
+.tune-big {
+  text-align: center;
+  padding: 8px 0;
+  color: var(--text-bright);
+}
+
+.tune-channel {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--text-dim);
+  letter-spacing: 0.8px;
+  margin-bottom: 4px;
+}
+
+.tune-freq {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-bright);
+  letter-spacing: 0.3px;
+  line-height: 1;
+}
+
+.tune-freq span {
+  font-size: 13px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.tune-controls {
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tune-controls select {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+
+.btn {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  transition: all 0.2s;
+  text-transform: uppercase;
+}
+
+.btn:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.btn:disabled,
+.btn[disabled],
+select:disabled,
+select[disabled],
+input:disabled,
+input[disabled] {
+  opacity: 0.3;
+}
+
+@media (hover: none) {
+  .btn:hover {
+    background: transparent;
+    color: var(--accent);
+  }
+}
+
+.btn.active {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* ===== ENSEMBLE ===== */
+.ensemble-name {
+  font-family: var(--font-ui);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-bright);
+  letter-spacing: 0.3px;
+  margin-bottom: 4px;
+}
+
+.ensemble-id {
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 0.8px;
+}
+
+/* ===== SERVICE SELECT ===== */
+.svc-select-wrap {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.svc-select-wrap select {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+
+/* ===== PLAYER ===== */
+.player-panel {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 20px;
+}
+
+.player-panel::before {
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.3;
+}
+
+.player-main {
+  gap: 16px;
+}
+
+.player-copy {
+  gap: 8px;
+}
+
+.player-heading {
+  gap: 16px;
+}
+
+.player-top {
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.now-playing-label {
+  font-size: 9px;
+  color: var(--accent);
+  letter-spacing: 0.8px;
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+
+.station-name {
+  font-family: var(--font-ui);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-bright);
+  letter-spacing: 0.3px;
+  line-height: 1;
+  margin-bottom: 2px;
+}
+
+.station-ensemble {
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.8px;
+  margin-bottom: 0;
+}
+
+.rt-box {
+  background: rgba(var(--accent-rgb),0.04);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+
+.dlp-row {
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 15px;
+}
+.dlp-key {
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.dlp-val {
+  color: var(--text);
+}
+.dlp-val a { color: var(--accent2); }
+#chipDlp.active:hover {
+  box-shadow: none;
+}
+
+.rt-label {
+  font-size: 9px;
+  color: var(--accent);
+  letter-spacing: 0.8px;
+  margin-bottom: 4px;
+  opacity: 0.7;
+}
+
+.rt-text {
+  font-size: 16px;
+  color: var(--text-dim);
+}
+
+.rt-line.scrolling {
+  animation: scrollRT 10s linear infinite;
+}
+
+@keyframes scrollRT {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(0); }
+  80%  { transform: translateX(calc(-50% - 20px)); }
+  100% { transform: translateX(calc(-50% - 20px)); }
+}
+
+/* controls */
+.player-controls {
+  gap: 16px;
+}
+
+.play-btn {
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+  transition: all 0.2s;
+}
+
+.play-btn:hover {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.tune-arrow {
+  padding: 0 !important;
+  line-height: 1;
+  font-size: 0;
+}
+
+.tune-seek {
+  padding: 0 !important;
+  gap: 2px;
+  font-size: 0;
+}
+
+.tune-seek.scanning {
+  background: var(--accent);
+  color: #061018;
+  box-shadow: none;
+}
+
+.tune-arrow::before {
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+
+.tune-prev::before {
+  border-right: 8px solid currentColor;
+}
+
+.tune-next::before {
+  border-left: 8px solid currentColor;
+}
+
+.tune-seek::before,
+.tune-seek::after {
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+
+.tune-seek-prev::before,
+.tune-seek-prev::after {
+  border-right: 8px solid currentColor;
+}
+
+.tune-seek-next::before,
+.tune-seek-next::after {
+  border-left: 8px solid currentColor;
+}
+
+.status-chip {
+  /*font-family: 'Share Tech Mono', monospace;*/
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  background: var(--bg3);
+  opacity: 0.45;
+  transition: all 0.2s ease;
+}
+
+.status-chip.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  opacity: 1;
+}
+
+.audio-type-badge {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-bright);
+  letter-spacing: 0.3px;
+  /*margin-top: 10px;*/
+}
+
+.status-dot {
+  border-radius: 50%;
+  background: var(--text-dim);
+  margin-left: auto;
+  transition: all 0.3s;
+}
+
+.pc-playing-state .status-dot {
+  background: var(--accent);
+  box-shadow: none;
+  animation: pulseDot 1.5s infinite;
+}
+
+@keyframes pulseDot {
+  0%, 100% { box-shadow: none; }
+  50%       { box-shadow: none; }
+}
+
+/* volume */
+.vol-row {
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.vol-icon {
+  color: var(--text-dim);
+  transition: color 0.2s;
+}
+
+.vol-icon:hover { color: var(--accent); }
+
+.vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 6px;
+  background: linear-gradient(to right, var(--accent) var(--vol, 80%), #21262d var(--vol, 80%));
+  outline: none;
+}
+
+.vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: none;
+}
+
+.vol-value {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+/* service info */
+.svc-info-grid {   /* textele lungi nu mai lungesc coloana */
+  gap: 8px 20px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.svc-info-row {
+  gap: 2px;
+}
+
+.svc-info-label {
+  font-size: 9px;
+  color: var(--accent);
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.svc-info-value {
+  font-size: 13px;
+  color: var(--text-bright);
+  font-weight: 600;
+}
+/* insignele din grila: un rand, taiat cu "..." daca nu incape */
+.svc-info-value .badge { vertical-align: top;
+}
+
+/* ===== SIGNAL BARS ===== */
+.signal-section { margin-bottom: 11px; }
+
+.sig-row {
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.sig-label {
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 0.8px;
+  font-family: var(--font-display);
+}
+
+.sig-bar-wrap {
+  background: rgba(0,0,0,0.4);
+  border-radius: 6px;
+}
+
+.sig-bar-fill {
+  border-radius: 6px;
+  transition: width 0.4s cubic-bezier(.4,2,.6,1);
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+}
+
+.sig-value {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: right;
+  font-family: var(--font-display);
+}
+
+/* lock */
+.lock-row {
+  margin-bottom: 10px;
+}
+
+.lock-indicator {
+  gap: 8px;
+}
+
+.lock-dot {
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+  transition: all 0.3s;
+}
+
+.lock-dot.locked {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+.lock-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.3px;
+}
+
+/* ===== SLIDESHOW ===== */
+.slideshow-wrap {
+  background: var(--bg3);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+/* ===== BADGES ===== */
+.badge {
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  font-family: var(--font-display);
+}
+
+.badge-stereo { background: rgba(0,230,118,0.15); color: var(--green); border: 1px solid rgba(0,230,118,0.3); }
+.badge-mono   { background: rgba(255,152,0,0.15); color: var(--warn); border: 1px solid rgba(255,152,0,0.3); }
+.badge-alarm  { background: rgba(229,57,53,0.15); color: var(--red); border: 1px solid rgba(229,57,53,0.3); }
+.badge-music  { background: rgba(63,81,181,0.15); color: #7986cb; border: 1px solid rgba(63,81,181,0.3); }
+.badge-talk   { background: rgba(0,150,136,0.15); color: #4db6ac; border: 1px solid rgba(0,150,136,0.3); }
+
+/* ===== DIVIDER ===== */
+.divider {
+  background: var(--border);
+  margin: 12px 0;
+}
+
+/* ===== SCANNER ===== */
+.scan-chart-wrap {
+  background: rgba(0,0,0,0.3);
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.scan-channels {
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.scan-ch {
+  font-size: 10px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  transition: all 0.2s;
+  font-family: var(--font-display);
+  letter-spacing: 0.3px;
+}
+
+.scan-ch:hover          { border-color: var(--accent); color: var(--accent); }
+.scan-ch.has-signal     { border-color: var(--accent2); color: var(--accent2); }
+.scan-ch.strong-signal  { border-color: var(--sig-mid); color: var(--sig-mid); }
+
+.scan-status {
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.3px;
+  font-family: var(--font-ui);
+}
+
+.scan-status.scanning {
+  color: var(--accent);
+  animation: blink 1s infinite;
+}
+
+@media (max-width: 600px) {
+
+  .scan-overlay {
+    background: var(--bg2);
+    gap: 16px;
+  }
+  
+  .scan-overlay-text {
+    font-family: var(--font-display);
+    font-size: 14px;
+    color: var(--accent);
+    letter-spacing: 0.3px;
+    animation: blink 1s infinite;
+  }
+  
+  .scan-overlay-sub {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.8px;
+  }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+
+/* ===== SERVICES SCAN LIST ===== */
+.svc-scan-channel {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.svc-scan-channel-header {
+  padding: 6px 10px;
+  background: var(--bg3);
+}
+
+.svc-scan-channel-header:hover {
+  background: rgba(var(--accent-rgb),0.08);
+}
+
+.svc-scan-channel-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.3px;
+}
+
+.svc-scan-channel-freq {
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.3px;
+}
+
+.svc-scan-channel-toggle {
+  font-size: 12px;
+  color: var(--text-dim);
+  transition: transform 0.2s;
+}
+
+.svc-scan-item {
+  padding: 6px 10px 6px 16px;
+  font-size: 15px;
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  transition: all 0.2s;
+  gap: 8px;
+}
+.svc-fav-star {
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  transition: color 0.15s, transform 0.1s;
+}
+.svc-fav-star.active { color: #f5c518; }
+
+/* Coloana dreapta FM (AF List + Favorites): fiecare lista face scroll in panoul ei */
+.fm-side-list { margin-top: 8px; }
+
+/* Alerta de urgenta HD Radio */
+.hd-alert { gap: 12px;
+  margin-top: 12px; padding: 10px 14px;
+  border: 1px solid #d64545; border-radius: 6px;
+  background: rgba(214, 69, 69, 0.14);
+}
+.hd-alert-icon { color: #ff6b6b; font-size: 20px; line-height: 1.2; }
+.hd-alert-title { color: #ff6b6b; font-size: 9px; letter-spacing: 0.8px; margin-bottom: 3px; }
+.hd-alert-text {
+  color: var(--text); font-size: 14px; line-height: 1.35; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+}
+.hd-alert-close { color: var(--text-dim); font-size: 13px; padding: 2px; }
+.hd-alert-close:hover { color: #ff6b6b; }
+
+/* Favorite FM */
+.fm-fav-star { font-size: 20px; }
+.fm-fav-item { gap: 10px; padding: 6px 8px; }
+.fm-fav-item.active { background: rgba(var(--accent-rgb),0.1); }
+.fm-fav-logo img { border-radius: 6px; }
+.fm-fav-freq { color: var(--accent); font-variant-numeric: tabular-nums; }
+.fm-fav-del { color: var(--text-dim); font-size: 12px; padding: 0 2px; opacity: 0.6; }
+.fm-fav-del:hover { color: #ff6b6b; opacity: 1; }
+.fm-fav-empty { color: var(--text-dim); font-size: 12px; padding: 6px 8px; opacity: 0.7; }
+
+.svc-search-bar {
+  gap: 8px;
+  padding: 6px 8px 8px;
+  background: var(--panel, #0d1117);
+}
+.svc-search-input {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 6px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+.svc-search-input:focus { border-color: var(--accent); }
+.svc-fav-toggle {
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 4px;
+  transition: color 0.15s;
+}
+.svc-fav-toggle.active { color: #f5c518; }
+
+.svc-scan-item:hover {
+  background: rgba(var(--accent-rgb),0.08);
+  color: var(--accent);
+}
+
+.svc-scan-item.active {
+  color: var(--accent2);
+  border-left: 2px solid var(--accent2);
+}
+/* scrollbar */
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+
+/* textul lung nu are voie sa latesca coloana (layout-ul e fit-content):
+   contribuie cu 0 la latime, apoi se intinde la 100% si face wrap (max 3 randuri) */
+
+/* RT prea lung pentru un rand: scroll in bucla (setFmRtText / _fmRtFit in hd.js) */
+#fmRT .rt-marquee {
+  animation-name: rtMarquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+#fmRT .rt-marquee::after {
+  padding-left: 40px;
+}
+@keyframes rtMarquee {
+  0%, 15%   { transform: translateX(0); }
+  85%, 100% { transform: translateX(calc(-1 * var(--shift))); }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --bg: #1d1f24;
+    --bg2: #25282e;
+    --bg3: #2d3138;
+    --border: rgba(255,255,255,0.07);
+    --text-dim: #9aa3ad;
+    --font-display: 'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+    --font-ui: 'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'Roboto Mono', ui-monospace, monospace;
+    --accent: #58dbab;
+    --accent-rgb: 88,219,171;
+    --accent2: #7fe3c0;
+    --accent3: #ff8a65;
+    --border-strong: rgba(255,255,255,0.12);
+    --text: #d5d9de;
+    --text-bright: #f3f5f7;
+    --muted: #8b939c;
+    --spectrum-autoscale: 1;
+    --panel: #25282e;
+  }
+
+  body {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  body::before {
+    background:
+      none;
+  }
+
+  .header {
+    padding: max(12px, env(safe-area-inset-top)) 10px 10px;
+  }
+
+  .header-logo {
+    font-size: 13px;
+    letter-spacing: 0.3px;
+    padding-right: 132px;
+  }
+
+  .build-badge {
+    font-size: 8px;
+    letter-spacing: 0.3px;
+  }
+
+  .header-controls {
+    gap: 8px !important;
+  }
+
+  #modeWrap {
+    gap: 5px !important;
+  }
+
+  .header .btn {
+    padding: 8px 9px;
+    letter-spacing: 0.3px;
+  }
+
+  .header-status {
+    gap: 8px;
+    padding-top: 20px;
+    font-size: 10px;
+  }
+
+  .layout,
+  .layout.fm-mode {
+    gap: 10px;
+    padding: 10px;
+    margin: 0;
+  }
+
+  .panel,
+  .player-panel,
+  .signal-graph-wrap {
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+  }
+
+  .panel-title,
+  .signal-graph-title,
+  .now-playing-label,
+  .rt-label {
+    letter-spacing: 0.8px;
+  }
+
+  .player-main {
+    gap: 12px;
+  }
+
+  .player-heading {
+    gap: 12px;
+  }
+
+  .station-name {
+    font-size: 30px;
+    line-height: 1.02;
+  }
+
+  #slideshow {
+    background: #070f17;
+    border: 1px solid var(--border);
+  }
+
+  .vol-row {
+    margin-top: 10px;
+    padding-top: 12px;
+  }
+
+  .rt-box {
+    padding: 12px;
+  }
+
+  .rt-text {
+    font-size: 17px;
+    line-height: 1.25;
+  }
+
+  .svc-info-grid {
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+
+  .svc-info-value {
+    font-size: 15px;
+  }
+
+  .signal-graph-header {
+    gap: 12px;
+  }
+
+  .signal-graph-value {
+    text-align: right;
+    font-size: 22px;
+    letter-spacing: 0.3px;
+  }
+
+  .tune-big {
+    padding: 4px 0 8px;
+  }
+
+  .tune-freq {
+    font-size: 34px;
+  }
+
+  .tune-controls {
+    gap: 8px;
+  }
+
+  .tune-controls .tune-arrow {
+    padding: 0 !important;
+  }
+
+  .tune-controls .tune-arrow::before {
+    border-top-width: 6px;
+    border-bottom-width: 6px;
+  }
+
+  .tune-controls .tune-prev::before {
+    border-right-width: 10px;
+  }
+
+  .tune-controls .tune-next::before {
+    border-left-width: 10px;
+  }
+
+  .fm-tune-controls {
+    gap: 6px !important;
+  }
+
+  .fm-tune-controls .tune-seek {
+    font-size: 12px;
+  }
+
+  .tune-controls select,
+  .svc-select-wrap select,
+  #fmFreqInput,
+  #deemphSelect {
+    font-size: 16px !important;
+    border-radius: 11px !important;
+  }
+
+  .btn {
+    border-radius: 11px;
+    padding: 10px 14px;
+  }
+
+  .ensemble-name {
+    font-size: 24px;
+    line-height: 1.05;
+  }
+
+  .lock-row {
+    gap: 12px;
+  }
+
+  .sig-row {
+    gap: 8px;
+    margin-bottom: 9px;
+  }
+
+  .svc-scan-item {
+    font-size: 17px;
+  }
+
+  #motDebugPanel {
+    margin: 10px !important;
+  }
+
+  .layout.fm-mode {
+    gap: 12px;
+    padding: 10px 10px 18px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .player-panel {
+    padding: 16px;
+    border-radius: 16px;
+    background:
+      linear-gradient(180deg, rgba(var(--accent-rgb),0.055), transparent 120px),
+      var(--bg2);
+    border-color: rgba(var(--accent-rgb), 0.22);
+  }
+
+  .layout.fm-mode .col-center.fm-only .player-main {
+    gap: 14px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .player-heading {
+    gap: 14px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .play-btn {
+    box-shadow: none;
+  }
+
+  .layout.fm-mode .col-center.fm-only .now-playing-label {
+    font-size: 10px;
+    letter-spacing: 0.8px;
+    margin-bottom: 6px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .station-name {
+    font-size: clamp(38px, 11vw, 54px);
+    line-height: .92;
+    letter-spacing: 0.3px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .audio-type-badge {
+    font-size: 24px;
+    letter-spacing: 0.3px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .vol-row {
+    margin-top: 12px !important;
+    padding-top: 14px;
+    gap: 12px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .vol-value {
+    font-size: 15px;
+  }
+
+  .layout.fm-mode .album-art-frame {
+    margin: 0 auto;
+    border-radius: 18px;
+    filter: drop-shadow(0 18px 42px rgba(0, 0, 0, 0.34));
+  }
+
+  .layout.fm-mode .album-art-frame > div {
+    padding: clamp(12px, 4vw, 22px);
+    border-radius: 18px !important;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(var(--accent-rgb), 0.08), transparent 58%),
+      #08111a !important;
+    border-color: rgba(var(--accent-rgb), 0.24) !important;
+  }
+
+  .layout.fm-mode #hdArtImg {
+    border-radius: 12px !important;
+  }
+
+  .layout.fm-mode #hdArtPlaceholder {
+    font-size: 11px !important;
+    color: rgba(127, 147, 168, 0.44) !important;
+  }
+
+  .layout.fm-mode .rt-box {
+    border-radius: 12px;
+    margin-top: 14px !important;
+    background: rgba(var(--accent-rgb), 0.055);
+  }
+
+  .layout.fm-mode #fmRT {
+    font-size: 20px;
+    color: #aebdcb;
+  }
+
+  .layout.fm-mode .svc-info-grid {
+    gap: 8px;
+    border-top-color: rgba(var(--accent-rgb), 0.18);
+  }
+
+  .layout.fm-mode .svc-info-row {
+    padding: 10px;
+    border: 1px solid rgba(var(--accent-rgb), 0.15);
+    border-radius: 10px;
+    background: rgba(17, 27, 39, 0.7);
+  }
+
+  .layout.fm-mode .svc-info-label {
+    font-size: 10px;
+    letter-spacing: 0.8px;
+  }
+
+  .layout.fm-mode .svc-info-value {
+    font-size: 20px;
+    line-height: 1.05;
+  }
+
+  .layout.fm-mode #fmTAVal {
+    color: var(--warn, #ffab40);
+  }
+
+  .layout.fm-mode #fmStereoBadge,
+  .layout.fm-mode #fmMonoText,
+  .layout.fm-mode #fmPTYBadge,
+  .layout.fm-mode #fmMSVal {
+    padding: 5px 10px;
+    border-radius: 10px;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .layout.fm-mode .signal-graph-wrap {
+    margin-top: 0;
+  }
+
+  .layout.fm-mode .col-left.fm-only,
+  .layout.fm-mode .col-services.fm-only {
+    gap: 12px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .layout,
+  .layout.fm-mode {
+    padding: 8px;
+  }
+
+  .panel,
+  .player-panel,
+  .signal-graph-wrap {
+    padding: 12px;
+  }
+
+  .station-name {
+    font-size: 26px;
+  }
+
+  .tune-freq {
+    font-size: 30px;
+  }
+
+  .layout.fm-mode .col-center.fm-only .station-name {
+    font-size: 36px;
+  }
+}
+
+/* Buton setari in header */
+#setupGearBtn {
+  margin-left: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  transition: color 0.2s, border-color 0.2s, transform 0.4s ease;
+}
+#setupGearBtn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* RBDS (America de Nord): TP / TA nu se folosesc */
+
+/* HD LEVEL: bara 0-100 in degrade (rosu -> galben -> verde), partea neatinsa acoperita */
+.hd-level-bar { border-radius: 6px;
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, #c0392b 0%, #e67e22 15%, #f1c40f 30%, #7dcf3a 55%, #27ae60 100%);
+}
+.hd-level-mask {
+  background: var(--bg2); transition: width .4s ease;
+}
+.hd-level-tick {              /* pragul 20: AN649 "peste 20 = HD foarte probabil prezent" */ background: rgba(255,255,255,.45);
+}
+.hd-level-val {
+  font-family: var(--font-display); font-size: 12px; font-weight: 700; color: #fff;
+  text-shadow: none;
+}
+
+/* Indicator MAP (harti HD Radio) langa butoanele de program HD */
+.hd-map-ind {
+  font-family: var(--font-display); font-size: 10px; letter-spacing: 0.3px;
+  padding: 4px 7px; border-radius: 6px;
+  border: 1px solid var(--border); color: var(--text-dim); opacity: .55;
+  transition: color .3s, border-color .3s, opacity .3s, background .3s;
+}
+.hd-map-ind.on { color: var(--accent); border-color: var(--accent); opacity: 1; }
+.hd-map-ind.on:hover { background: rgba(var(--accent-rgb), .12); }
+.hd-map-ind.flash { animation: hdMapFlash 1.2s ease-out 2; }
+@keyframes hdMapFlash {
+  0%   { background: var(--accent); color: #000; }
+  100% { background: transparent; }
+}
+
+/* ===== Grila de informatii (RDS / HD / DAB): toate valorile in acelasi chenar =====
+   Text simplu, insigne (Stereo/Mono, gen...) si bare (HD level, calitate audio) au
+   aceeasi inaltime, acelasi font si acelasi chenar. */
+.svc-info-grid { row-gap: 10px; }
+.svc-info-grid .svc-info-label { margin-bottom: 3px; }
+.svc-info-grid .svc-info-value { line-height: 24px;     /* block (nu flex) ca textele lungi sa se taie cu "..." */
+  padding: 0 9px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.3px;
+  color: var(--text-bright);
+}
+/* insigna sau bara umple chenarul (culoarea insignei ramane: Stereo verde, Mono portocaliu...) */
+.svc-info-grid .svc-info-value:has(> .badge),
+.svc-info-grid .svc-info-value:has(> .hd-level-bar) { padding: 0; border: none; background: none; }
+.svc-info-grid .svc-info-value > .badge {
+  padding: 0 9px; font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .svc-info-grid .svc-info-value { line-height: 30px; font-size: 13px; }
+  .svc-info-grid .svc-info-value > .badge,
+  .layout.fm-mode .svc-info-grid #fmStereoBadge,
+  .layout.fm-mode .svc-info-grid #fmMonoText,
+  .layout.fm-mode .svc-info-grid #fmPTYBadge,
+  .layout.fm-mode .svc-info-grid #fmMSVal { padding: 0 9px; border-radius: 6px; font-size: 13px; line-height: normal;
+  }
+}
+
+/* Boot overlay + banner reconectare */
+#bootOverlay {
+  background: var(--bg); gap: 14px;
+  transition: opacity .35s ease;
+}
+#bootOverlay.hide { opacity: 0; }
+#bootOverlay img { opacity: .9; }
+#bootMsg { font-family: var(--font-display); font-size: 13px; letter-spacing: 0.8px; color: var(--accent); animation: bootPulse 1.4s ease-in-out infinite; }
+@keyframes bootPulse { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
+#wsBanner {
+  background: var(--bg2); color: var(--accent); border: 1px solid var(--accent); border-top: none;
+  border-radius: 0 0 6px 6px; padding: 4px 14px;
+  font-family: var(--font-display); font-size: 12px; letter-spacing: 0.3px;
+  transition: transform .25s ease;
+}
+
+/* Pop-up harta emitatoare (hover pe PI) */
+#fmtxPop {
+  background: var(--bg2); border: 1px solid var(--accent); border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.5);
+}
+#fmtxMap { background: var(--bg); }
+#fmtxInfo { padding: 8px 10px; font-size: 12px; color: var(--text); line-height: 1.5; }
+#fmtxInfo .fmtx-name { font-family: var(--font-display); font-size: 13px; color: var(--accent); }
+#fmtxInfo .fmtx-more { color: var(--muted); font-size: 11px; }
+#fmtxPop .leaflet-control-attribution { font-size: 9px; background: rgba(255,255,255,.75); color: #333; }
+#fmtxPop .leaflet-control-attribution a { color: #36c; }
+#fmtxPop .fmtx-ico { background: none; border: none; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff); }
+#fmtxPop .fmtx-rx { filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+#fmtxPop .fmtx-other svg { margin: 3px; }
+#fmtxInfo .fmtx-site { font-family: var(--font-display); font-size: 12px; color: var(--accent); margin-bottom: 4px; }
+#fmtxInfo .fmtx-site span { color: var(--muted); font-family: inherit; }
+#fmtxInfo .fmtx-tbl { border-collapse: collapse; font-size: 11px; }
+#fmtxInfo .fmtx-tbl th { text-align: left; color: var(--muted); font-weight: normal; border-bottom: 1px solid rgba(var(--accent-rgb),.3); padding: 2px 4px; background: var(--bg2); }
+#fmtxInfo .fmtx-tbl td { padding: 2px 4px; }
+#fmtxInfo .fmtx-tbl td:last-child, #fmtxInfo .fmtx-tbl th:last-child { text-align: right; }
+#fmtxInfo .fmtx-tbl tr.cur td { background: rgba(var(--accent-rgb),.22); color: var(--text-bright); }
+#fmtxInfo .fmtx-tbl tr.same td { background: rgba(var(--accent-rgb),.10); }
+/* pop-up emitatoare: font simplu, lizibil (fara Orbitron / mono) */
+#fmtxInfo, #fmtxInfo .fmtx-site, #fmtxInfo .fmtx-site span, #fmtxInfo .fmtx-tbl, #fmtxInfo .fmtx-name {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; letter-spacing: 0;
+}
+#fmtxInfo .fmtx-site { font-size: 13px; font-weight: 600; }
+#fmtxInfo .fmtx-site span { font-weight: 400; }
+#fmtxInfo .fmtx-tbl { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#fmtxInfo .fmtx-tbl th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; }
+#fmtxInfo .fmtx-tbl td { padding: 3px 6px; }
+#fmtxInfo .fmtx-tbl tr.cur td { font-weight: 600; }
+
+/* Progres descarcare slideshow: linie subtire sub chip-ul SLS */
+#chipSls::after, #chipSpi::after { background: var(--accent);
+  opacity: 0; transition: width .4s ease, opacity .3s ease;
+}
+#chipSls.loading::after, #chipSpi.loading::after { opacity: 1; }
+#chipSls.sls-noanim::after { transition: none; }
+@keyframes slsBlink { 0%, 50%, 100% { opacity: 1 } 25%, 75% { opacity: .15 } }
+#chipSls.sls-blink { animation: slsBlink .9s ease-in-out 1; }
+
+/* ===== Stiluri mutate din atributele style="" din index.html (aspect) ===== */
+.hdr-label { font-family:var(--font-display); font-size:11px; font-weight:700; letter-spacing:0.8px; color:var(--text-dim); }
+#antennaLabel { font-family:var(--font-display); font-size:11px; font-weight:700; letter-spacing:0.8px; color:var(--text-dim); margin-left:8px; }
+#antennaSelect { background:transparent; border:1px solid var(--accent); color:var(--accent); font-family:var(--font-display); font-size:11px; font-weight:700; letter-spacing:0.8px; padding:7px 10px; border-radius:6px; }
+#themePickerBtn { background:transparent; border:1px solid var(--border); border-radius:10px; color:var(--muted); margin-left:12px; transition:color .2s,border-color .2s; }
+#slideshow { border-radius:12px; box-shadow:none; }
+#fmFreqInput { background:var(--bg2); border:1px solid var(--accent); color:var(--text); font-family:var(--font-display); font-size:13px; padding:6px; border-radius:6px; text-align:center; }
+#deemphSelect { background:transparent; margin-left: auto; border:1px solid var(--text-bright); color:var(--accent); font-family:var(--font-display); font-size:11px; font-weight:700; letter-spacing:0.3px; padding:4px 8px; border-radius:6px; }
+#moreRdsBtn { margin-top:14px; font-family:var(--font-display); font-size:11px; letter-spacing:0.8px; }
+#hdRadioImg { filter:grayscale(1) opacity(0.3); transition:filter 0.5s; }
+.hd-art-box { border-radius:12px; background:var(--bg); border:1px solid var(--border-strong); }
+#hdArtImg { border-radius:12px; transition:opacity 0.3s; margin:auto; }
+#hdArtPlaceholder { color:var(--border-strong); font-family:var(--font-display); font-size:11px; letter-spacing:0.8px; text-align:center; }
+#motDebugLog { font-family:var(--font-mono); font-size:11px; color:var(--accent); background:var(--bg); border:1px solid var(--border-strong); border-radius:6px; padding:10px; }
+
+/* Popup paleta: sectiunea Skin */
+.theme-pop-head { font-family: var(--font-display); font-size: 10px; letter-spacing: 0.8px; color: var(--muted); padding: 4px 10px 2px; text-transform: uppercase; }
+.theme-pop-row { padding: 7px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: var(--text, #c9d1d9); }
+.theme-pop-row:hover { background: rgba(255,255,255,0.05); }
+.theme-pop-row.on { background: rgba(var(--accent-rgb),0.12); color: var(--accent); }
+.theme-pop-reset { font-size: 11px; color: var(--muted); text-align: center; }
+.theme-pop-sep { border-top: 1px solid var(--border); margin: 6px 0; }
+
+/* More Info (modal RDS/HD): stiluri mutate din rds-ui.js */
+.mi-k { color: var(--accent); font-family: var(--font-display); font-size: 10px; letter-spacing: 0.3px; }
+.mi-v { color: var(--muted); text-align: right; word-break: break-word; }
+.mi-sec { color: var(--accent); font-family: var(--font-display); font-size: 10px; letter-spacing: 0.3px; }
+.mi-txt { color: var(--muted); line-height: 1.4; }
+.mi-tk { color: var(--accent); font-size: 11px; }
+.mi-tv { color: var(--muted); text-align: right; }
+.mi-empty { color: var(--muted); text-align: center; }
+
+
+/* ===== Clean: ajustari peste aspectul derivat ===== */
+body { font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-size: 15px; }
+/* ===== Clean: ASEZARE ca un aparat de radio (desktop) =====
+   rand 1: frecventa | grafic semnal (lat) | RDS / Ensemble+semnal
+   rand 2: spectru / band scan pe toata latimea
+   rand 3: now playing (lat) | favorite / servicii
+   Panourile din coloana stanga devin celule separate ale grilei (display: contents),
+   doar pentru modul activ - coloana modului inactiv ramane ascunsa de JS. */
+@media (min-width: 1001px) {
+  .layout, .layout.fm-mode {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr);
+    width: min(1320px, 100%); gap: 18px; align-items: stretch;
+  }
+  .layout.fm-mode > .col-left.fm-only,
+  .layout:not(.fm-mode) > .col-left.dab-only { display: contents !important; }
+  .layout > .col-left > .panel:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .layout > .col-left > .panel:nth-child(2) { grid-column: 4; grid-row: 1; flex: none !important; }
+  .layout > .signal-graph-wrap { grid-column: 2 / span 2 !important; grid-row: 1; display: flex; flex-direction: column; }
+  .layout > .signal-graph-wrap canvas { flex: 1; min-height: 70px; }
+  .layout > .scan-panel   { grid-row: 2; }
+  .layout > .col-center   { grid-column: 1 / span 3; grid-row: 3; }
+  .layout > .col-services { grid-column: 4; grid-row: 3; position: static !important; }
+  .layout > .panel:not(.scan-panel) { grid-row: 4; }
+  /* lista de servicii / favorite umple toata coloana din dreapta, fara sa mareasca randul
+     (height:0 + min-height:100% -> coloana ia inaltimea data de "now playing") */
+  .layout > .col-services { height: 0 !important; min-height: 100%; }
+  .layout > .col-services > .panel { min-height: 0; }
+  #servicesScanList { max-height: none; }
+  /* FM: favoritele umplu restul coloanei (AF ramane cat are nevoie) */
+  .layout > .col-services > #fmFavPanel { flex: 1 1 0; min-height: 0; }
+  .layout > .col-services > #fmFavPanel .fm-side-list { max-height: none; flex: 1; }
+  /* butoanele de acord incap in cardul ingust */
+  .layout > .col-left > .panel:nth-child(1) .tune-controls { gap: 5px !important; }
+  .layout > .col-left > .panel:nth-child(1) .tune-arrow,
+  .layout > .col-left > .panel:nth-child(1) .tune-seek { width: 34px; min-width: 34px; }
+  .layout > .col-left > .panel:nth-child(1) #fmFreqInput { width: 64px !important; min-width: 0; }
+  .layout > .col-left > .panel:nth-child(1) .tune-controls select { min-width: 0; }
+  /* rand de sus compact si aliniat: aceeasi umplutura, titlurile pe aceeasi linie */
+  .layout > .col-left > .panel:nth-child(-n+2), .layout > .signal-graph-wrap { padding: 16px 18px; }
+  .layout > .col-left > .panel:nth-child(-n+2) .panel-title,
+  .layout > .signal-graph-wrap .signal-graph-header { margin-bottom: 10px; }
+  .layout > .signal-graph-wrap .signal-graph-header { align-items: flex-start; }
+  .layout > .signal-graph-wrap .signal-graph-value { line-height: 1; margin-top: -3px; }
+  /* frecventa: titlul sus, continutul centrat in restul cardului */
+  .layout > .col-left > .panel:nth-child(1) { display: flex; flex-direction: column; }
+  .layout > .col-left > .panel:nth-child(1) .tune-big { margin-top: auto; margin-bottom: 10px; }
+  .layout > .col-left > .panel:nth-child(1) .tune-controls { margin-bottom: auto; margin-top: 0 !important; }
+  /* RDS compact: PI mai mic, randuri stranse, buton subtire */
+  .layout > .col-left > .panel:nth-child(2) .tune-big { margin: 0 0 6px; }
+  .layout > .col-left > .panel:nth-child(2) #fmPI { font-size: 26px !important; line-height: 1.1; }
+  .layout > .col-left > .panel:nth-child(2) .sig-row { margin: 0 !important; padding: 2px 0; min-height: 0; }
+  .layout > .col-left > .panel:nth-child(2) #deemphSelect { padding: 2px 6px; }
+  .layout > .col-left > .panel:nth-child(2) #moreRdsBtn { margin-top: 8px; padding: 5px 10px; }
+  /* rand de sus mai scund: PI pe aceeasi linie cu titlul RDS, umpluturi mai mici */
+  .layout > .col-left > .panel:nth-child(-n+2), .layout > .signal-graph-wrap { padding: 12px 16px; }
+  .layout > .col-left > .panel:nth-child(-n+2) .panel-title,
+  .layout > .signal-graph-wrap .signal-graph-header { margin-bottom: 6px; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-content: start; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) > * { grid-column: 1 / -1; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) > .panel-title { grid-column: 1; align-self: start; margin: 0 !important; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) > .tune-big { grid-column: 2; grid-row: 1; margin: -6px 0 4px !important; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) #fmPI { font-size: 22px !important; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) .sig-row { padding: 1px 0; }
+  .layout.fm-mode > .col-left > .panel:nth-child(2) #moreRdsBtn { margin-top: 6px; padding: 4px 10px; }
+  .layout > .col-left > .panel:nth-child(1) .tune-freq { font-size: 30px !important; }
+  .layout > .signal-graph-wrap canvas { min-height: 50px; }
+  /* DAB: rand de sus la fel de scund ca pe FM */
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { padding: 0; margin-bottom: 8px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-channel { margin-bottom: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .lock-row { margin-bottom: 4px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .signal-section { margin-bottom: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .sig-row { margin-bottom: 2px !important; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .divider { margin: 4px 0 !important; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-name { font-size: 17px; margin-bottom: 0; line-height: 1.2; }
+  /* band scan mai scund (ambele moduri) */
+  .layout > .scan-panel { padding: 12px 16px; margin: 0 !important; }
+  .layout > .scan-panel .scan-chart-wrap { margin-bottom: 0; }
+  .layout, .layout.fm-mode { padding-top: 16px; padding-bottom: 16px; gap: 14px; }
+  /* acelasi rand de sus pe DAB si FM: inaltime fixa (FM e mai scund, DAB mai stramt) */
+  .layout > .col-left > .panel:nth-child(-n+2), .layout > .signal-graph-wrap { min-height: 180px; box-sizing: border-box; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .lock-row + .divider { display: none; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-id { font-size: 11px; line-height: 1.2; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .lock-row { margin-bottom: 4px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) > .panel-title { margin-bottom: 2px !important; }
+  html .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .divider { margin: 3px 0 !important; }
+  /* "now playing" la aceeasi inaltime pe DAB si FM */
+  .layout > .col-center { min-height: 460px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-name { font-size: 16px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .sig-row { padding: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { margin-bottom: 6px; }
+  /* DAB: ensemble + semnal mai stranse */
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .divider { margin: 5px 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .sig-row { padding: 1px 0; margin: 0 !important; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-id { margin: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-name { font-size: 18px; }
+}
+
+/* Radiotext: caseta creste cu textul (2 randuri), nu se mai taie */
+.signal-graph-title { font-size: 11px; letter-spacing: 1.2px; font-weight: 600; text-transform: uppercase; color: var(--text-dim); opacity: 1; }
+/* ===== Clean: texte mici marite (etichete, grile, randuri de semnal) ===== */
+html .panel-title, html .signal-graph-title { font-size: 13px; letter-spacing: 1.2px; }
+html .now-playing-label, html .layout.fm-mode .col-center.fm-only .now-playing-label { font-size: 12px; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.85; }
+html .rt-label { font-size: 12px; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.85; }
+html .svc-info-label, html .layout.fm-mode .svc-info-label { font-size: 12px; letter-spacing: 0.6px; }
+html .svc-info-grid .svc-info-value { height: 34px; line-height: 32px; font-size: 15px; font-weight: 500; }
+html .svc-info-grid .svc-info-value > .badge,
+html .layout.fm-mode .svc-info-grid #fmStereoBadge, html .layout.fm-mode .svc-info-grid #fmMonoText,
+html .layout.fm-mode .svc-info-grid #fmPTYBadge, html .layout.fm-mode .svc-info-grid #fmMSVal { font-size: 14px; }
+html .sig-label { font-size: 13px; letter-spacing: 0.6px; }
+html .sig-value { font-size: 13px; }
+html #deemphSelect { font-size: 12px; }
+html .btn { font-size: 12px; }
+html .layout .signal-graph-value { font-size: 22px; }
+html .scan-status { font-size: 12px; }
+
+/* acord: sageti, select si camp de frecventa la aceeasi inaltime */
+.tune-controls .tune-arrow, .tune-controls .tune-seek { height: 32px; min-height: 32px; }
+.tune-controls select, .tune-controls #fmFreqInput { height: 32px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+
+/* header cu inaltime fixa pe desktop: la fel pe toate serverele, cu sau fara DAB/FM/EPG/antena */
+@media (min-width: 1001px) {
+  .header { height: 60px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+  #modeWrap { padding: 3px; }
+  #modeWrap .btn, html .header #epgBtn { padding-top: 5px; padding-bottom: 5px; }
+}
+
+/* butonul EPG din header: pastila, ca DAB/FM (stilul lui vine injectat din epg.js -> specificitate mai mare) */
+html .header #epgBtn { font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
+  padding: 6px 16px; border-radius: 999px; border: 1px solid transparent; background: var(--bg3); color: var(--text); }
+html .header #epgBtn:hover, html .header #epgBtn.active { background: var(--accent); color: #111; }
+
+/* More Info: text mai mare */
+.mi-k { align-self: center; }
+.mi-k, .mi-sec { font-size: 13px; letter-spacing: 0.6px; text-transform: uppercase; font-weight: 600; }
+.mi-v { font-size: 16px; color: var(--text); }
+.mi-txt { font-size: 16px; color: var(--text); line-height: 1.45; }
+.mi-tk { font-size: 13px; }
+.mi-tv { font-size: 15px; color: var(--text); }
+.mi-empty { font-size: 15px; }
+#infoModalTabs button { font-size: 12px !important; letter-spacing: 1px !important; }
+
+html .layout .rt-box, html .layout.fm-mode .rt-box { height: auto; min-height: 84px; }
+
+/* carduri mai aerisite, colturi mai rotunde */
+.panel, .signal-graph-wrap { border-radius: 14px; padding: 20px; }
+.layout, .layout.fm-mode { padding: 16px 24px; }
+
+/* "now playing": numele postului mare si subtire, textul mare */
+html .layout .station-name, html .layout.fm-mode .col-center.fm-only .station-name { font-family: var(--font-ui); font-size: 44px; font-weight: 400; line-height: 1.25; letter-spacing: 0; padding-bottom: 2px; margin-bottom: -6px; }  /* line-height mare: overflow:hidden din base taia literele cu codita (g, p, y) */
+html .layout .rt-text, html .layout.fm-mode #fmRT { font-family: var(--font-ui); font-size: 21px; font-weight: 400; line-height: 1.35; color: var(--text-bright); }
+@media (max-width: 600px) {
+  html .layout .station-name, html .layout.fm-mode .col-center.fm-only .station-name { font-size: 32px; }
+  html .layout .rt-text, html .layout.fm-mode #fmRT { font-size: 18px; }
+}
+.panel-title { color: var(--text-dim); opacity: 1; }
+
+/* butoanele DAB/FM ca un comutator (pastila) */
+#modeWrap { background: var(--bg3); border-radius: 999px; padding: 4px; gap: 4px !important; }
+#modeWrap .hdr-label { display: none; }
+#modeWrap .btn { border: none; border-radius: 999px; padding: 6px 16px; font-size: 13px; letter-spacing: 0.5px; }
+
+/* AF nu se foloseste in America (RBDS) */
+html.rbds #fmAfPanel { display: none !important; }
+
+
+/* titluri de panou: mici, majuscule, discrete */
+.panel-title { font-size: 11px; letter-spacing: 1.2px; font-weight: 600; opacity: 0.85; }
+
+/* numele postului si textul: mari, curate (ca in varianta FM-DX) */
+.ensemble-name { font-weight: 600; letter-spacing: 0; }
+
+/* cifre: mono */
+.svc-info-value, #fmPI, #fmFreqInput { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; }
+/* cifrele mari: Titillium cu cifre de latime egala (mono-ul pune spatii mari in jurul punctului) */
+.tune-freq, .signal-graph-value { font-family: var(--font-ui); font-weight: 600; letter-spacing: 0; }
+.tune-freq { font-size: 34px; }
+.header-logo { font-weight: 600; letter-spacing: 0.3px; }
+
+/* numele DAB: base.css il fixeaza la 238px (latimea din Neon) -> la 44px se taia
+   "Radio MediaMarkt"; aici foloseste tot spatiul pana la imagine */
+@media (min-width: 1001px) {
+  .player-heading > div { flex: 1; min-width: 0; }
+  html .layout .station-name { width: auto; max-width: 100%; }
+}
+
+/* ── EPG (Clean) ─────────────────────────────────────────────────────────────
+   epg.js injecteaza stilul lui dupa skin -> aici selectoare cu "html" in fata.
+   Doar aspect: dimensiunile grilei (ore, randuri, coloana posturilor) raman din JS. */
+html #epgOverlay { background: rgba(10,11,13,0.78); backdrop-filter: blur(3px); }
+html #epgModal { background: var(--bg2); border: 1px solid var(--border-strong); border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
+html #epgModalHeader { gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+html #epgModalTitle { font-family: var(--font-ui); font-size: 12px; font-weight: 700; letter-spacing: 0.8px; color: var(--text-dim); }
+html #epgEnsembleName { font-family: var(--font-ui); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-bright); }
+html #epgDateNav { gap: 6px; }
+html .epg-date-btn, html #epgGrabBtn { font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: 0.3px;
+  padding: 5px 14px; border-radius: 999px; border: 1px solid transparent; background: var(--bg3); color: var(--text); }
+html .epg-date-btn:hover, html #epgGrabBtn:hover { background: var(--border-strong); color: var(--text-bright); border-color: transparent; }
+html .epg-date-btn.active { background: var(--accent); color: #111; border-color: transparent; }
+html #epgGrabBtn { color: var(--warn); }
+html #epgGrabBtn.active { background: var(--warn); color: #111; }
+html #epgGrabStatus { font-family: var(--font-ui); font-size: 13px; letter-spacing: 0; color: var(--warn); }
+html #epgCloseBtn { font-family: var(--font-ui); font-size: 20px; width: 32px; height: 32px; border-radius: 50%;
+  color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; }
+html #epgCloseBtn:hover { background: var(--bg3); color: var(--text-bright); }
+html #epgLoading, html #epgEmpty { font-family: var(--font-ui); font-size: 15px; letter-spacing: 0.5px; color: var(--text-dim); }
+
+/* axa orelor si grila */
+html #epgTimeAxis { background: var(--bg2); border-bottom: 1px solid var(--border); }
+html .epg-hour-tick { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0;
+  color: var(--text-dim); border-left-color: var(--border-strong); padding: 8px 6px; }
+html .epg-row { border-bottom: 1px solid var(--border); }
+html .epg-row:hover { background: rgba(255,255,255,0.025); }
+html .epg-service-label { background: var(--bg2); border-right: 1px solid var(--border); }
+html .epg-row:hover .epg-service-label { background: var(--bg3); }
+html .epg-service-label-sid { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0; color: var(--text-dim); }
+html .epg-bg-hour { border-left-color: var(--border); }
+html .epg-bg-hour.half { border-left-color: rgba(255,255,255,0.03); }
+
+/* programele */
+html .epg-program { top: 3px; bottom: 3px; border-radius: 8px; background: var(--bg3); border: 1px solid transparent;
+  padding: 4px 10px; gap: 1px; }
+html .epg-program:hover { background: #363b43; border-color: var(--border-strong); }
+html .epg-program.current { background: rgba(var(--accent-rgb), 0.14); border-color: rgba(var(--accent-rgb), 0.35);
+  box-shadow: inset 3px 0 0 var(--accent); }
+html .epg-program-name { font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-bright); }
+html .epg-program-time { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+html .epg-program.current .epg-program-time { color: var(--accent); }
+html .epg-program-name, html .epg-program-time { line-height: 1.3; }
+/* randul are 52px fix (JS): cu fontul mare incap 2 randuri; descrierea ramane in tooltip */
+html .epg-program-desc { display: none; }
+
+/* linia "acum" */
+html #epgNowLine { width: 2px; background: var(--accent3); }
+html #epgNowLine::before { font-family: var(--font-ui); font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+  color: #111; background: var(--accent3); padding: 1px 5px; border-radius: 0 4px 4px 0; left: 0; }
+
+/* tooltip */
+html #epgTooltip { background: var(--bg3); border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+html #epgTooltip .tt-name { font-family: var(--font-ui); font-size: 15px; font-weight: 600; color: var(--text-bright); }
+html #epgTooltip .tt-time { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+html #epgTooltip .tt-desc { font-family: var(--font-ui); font-size: 13px; color: var(--text); line-height: 1.45; }
+
+/* ── DL+ (Clean): ca fereastra EPG ─────────────────────────────────────────── */
+#dlpModalOverlay { background: rgba(10,11,13,0.78); backdrop-filter: blur(3px); }
+#dlpModalBox { background: var(--bg2); border: 1px solid var(--border-strong); border-radius: 14px; padding: 0;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
+.dlp-head { padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--border); margin-bottom: 0; }
+.dlp-head .panel-title { font-family: var(--font-ui); font-size: 12px; font-weight: 700; letter-spacing: 0.8px; color: var(--text-dim); }
+#dlpCloseBtn { font-family: var(--font-ui); font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: 50%;
+  border: none; background: transparent; color: var(--text-dim); cursor: pointer; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; }
+#dlpCloseBtn:hover { background: var(--bg3); color: var(--text-bright); }
+#dlpModalBody { padding: 14px 20px 18px; }
+.dlp-state { font-family: var(--font-ui); font-size: 12px; font-weight: 600; letter-spacing: 0.5px; color: var(--text-dim); margin-bottom: 6px; }
+html .dlp-row { gap: 16px; padding: 9px 0; font-size: 16px; border-bottom: 1px solid var(--border); }
+html .dlp-row:last-child { border-bottom: none; }
+html .dlp-key { font-family: var(--font-ui); font-size: 12px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase;
+  color: var(--text-dim); opacity: 1; min-width: 110px; }
+html .dlp-val { font-family: var(--font-ui); font-size: 16px; color: var(--text-bright); }
+
+/* valorile din Signal Status (ex. "-10 dB") pe un singur rand */
+html .sig-value { width: 52px; white-space: nowrap; }
+
+/* logo SPI in lista de servicii DAB */
+.svc-logo { border-radius: 5px; }
+.svc-mono { border-radius: 5px; color: #fff; font-family: var(--font-ui); font-size: 10px; font-weight: 700; letter-spacing: 0.2px; }
+
+/* ── Journaline (Clean): ca fereastra DL+ ──────────────────────────────────── */
+#jmlModalOverlay { background: rgba(10,11,13,0.78); backdrop-filter: blur(3px); }
+#jmlModalBox { background: var(--bg2); border: 1px solid var(--border-strong); border-radius: 14px; padding: 0;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
+.jml-head { padding: 12px 16px 12px 12px; border-bottom: 1px solid var(--border); }
+.jml-head .panel-title { font-family: var(--font-ui); font-size: 12px; font-weight: 700; letter-spacing: 0.8px; color: var(--text-dim); }
+#jmlBackBtn, #jmlCloseBtn { font-family: var(--font-ui); font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: 50%;
+  border: none; background: transparent; color: var(--text-dim); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; }
+#jmlBackBtn { font-size: 26px; padding-bottom: 3px; }
+#jmlBackBtn:hover, #jmlCloseBtn:hover { background: var(--bg3); color: var(--text-bright); }
+#jmlModalBody { padding: 14px 20px 18px; }
+.jml-title { font-family: var(--font-ui); font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--text-bright); margin-bottom: 10px; }
+.jml-item { gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--border); font-family: var(--font-ui); font-size: 15px;
+  line-height: 1.35; color: var(--text); border-radius: 6px; }
+.jml-item:last-child { border-bottom: none; }
+.jml-item:hover { background: var(--bg3); color: var(--text-bright); }
+.jml-item.jml-missing { opacity: 0.45; }
+.jml-item.jml-missing:hover { background: none; color: var(--text); }
+.jml-arrow { color: var(--accent); font-size: 20px; }
+.jml-text { font-family: var(--font-ui); font-size: 15px; line-height: 1.55; color: var(--text); margin-bottom: 8px; }
+.jml-row { gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-family: var(--font-ui); font-size: 14px; color: var(--text); }
+.jml-links { gap: 8px; margin-top: 14px; }
+.jml-links a { font-family: var(--font-ui); font-size: 13px; font-weight: 600; color: var(--accent); border: 1px solid var(--border-strong);
+  border-radius: 999px; padding: 5px 12px; text-decoration: none; }
+.jml-links a:hover { background: var(--bg3); }
+.jml-empty { font-family: var(--font-ui); color: var(--text-dim); font-size: 14px; text-align: center; padding: 24px 0; }
+
+/* ── BWS (Clean): chip WEB (progres) + fereastra cu site-ul ─────────────────── */
+#chipBws::after { background: var(--accent); opacity: 0; transition: width .4s ease, opacity .3s ease; }
+#chipBws.loading::after { opacity: 1; }
+#bwsModalOverlay { background: rgba(10,11,13,0.78); backdrop-filter: blur(3px); }
+#bwsModalBox { background: var(--bg2); border: 1px solid var(--border-strong); border-radius: 14px; padding: 0; overflow: hidden;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
+.bws-head { padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--border); }
+.bws-head .panel-title { font-family: var(--font-ui); font-size: 12px; font-weight: 700; letter-spacing: 0.8px; color: var(--text-dim); }
+#bwsNewTab, #bwsCloseBtn { font-family: var(--font-ui); font-size: 18px; line-height: 1; width: 32px; height: 32px; border-radius: 50%;
+  border: none; background: transparent; color: var(--text-dim); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; }
+#bwsCloseBtn { font-size: 20px; }
+#bwsNewTab:hover, #bwsCloseBtn:hover { background: var(--bg3); color: var(--text-bright); }
+#bwsFrame { background: #fff; }
+
+/* select-ul de canal si cel de antena: in nuanta accentului, rotunjite ca DAB/FM */
+html .tune-controls select,
+html #antennaSelect {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 999px;
+  padding-left: 14px;
+  padding-right: 10px;
+  cursor: pointer;
+}
+html .tune-controls select { font-weight: 600; }
+html .tune-controls select option,
+html #antennaSelect option { background: var(--bg3); color: var(--text); }
+
+/* Ensemble: putin spatiu intre titlu (si butonul "Ensemble map") si numele muxului */
+html .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) .ensemble-name { margin-top: 6px; }
+
+/* DAB: insignele Program type / Audio cu acelasi font, marime si inaltime ca valorile de langa
+   (culoarea insignei ramane: Stereo verde, Mono portocaliu...) */
+html #serviceInfo .svc-info-row > .badge {
+  display: block; box-sizing: border-box; height: 34px; line-height: 32px; padding: 0 10px;
+  font-family: var(--font-display); font-size: 15px; font-weight: 500; letter-spacing: 0;
+  border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* header: nume server, versiune, ora si utilizatori mai mari (pe desktop) */
+@media (min-width: 761px) {
+  html .header-logo { font-size: 18px; }
+  html .build-badge { font-size: 12px; }
+  html .header-status { font-size: 13px; }
+}

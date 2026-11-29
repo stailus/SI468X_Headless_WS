@@ -34,6 +34,7 @@ const I18N = {
     this.lang = code
     if (persist) localStorage.setItem('ui_lang', code)
     this.apply()
+    document.dispatchEvent(new Event('i18n:applied'))
     // re-randeaza componentele dinamice (liste servicii etc.) daca exista
     if (typeof renderServicesScanList === 'function' && window._lastScanResults) {
       try { renderServicesScanList(window._lastScanResults) } catch {}

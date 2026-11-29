@@ -16,6 +16,7 @@ const LOGO_DIR = path.join(DATA_DIR, 'fm-logos')
 const LOGO_BASE = 'http://mqtt.e-pmc.ro/logos'
 const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000
 const MAX_RANGE_KM = 1500
+const DB_VER = 3                          // 2: + nume locatie (l); 3: + toate statiile (si fara PI), id amplasament (s), polarizare (p)
 const NEG_TTL_MS = 6 * 3600 * 1000        // "nu exista logo" se retine 6 ore
 
 let index = null        // "freq|PI" -> [{ f, pi, ps, e, n, i, la, lo }]
@@ -35,9 +36,15 @@ function haversine(lat1, lon1, lat2, lon2) {
   return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+let siteIndex = null   // id amplasament -> [statii]
 function buildIndex(list) {
   index = new Map()
+  siteIndex = new Map()
   for (const s of list) {
+    const sk = s.s || `${s.la},${s.lo}`
+    if (!siteIndex.has(sk)) siteIndex.set(sk, [])
+    siteIndex.get(sk).push(s)
+    if (!s.pi) continue
     const k = `${s.f}|${s.pi}`
     if (!index.has(k)) index.set(k, [])
     index.get(k).push(s)
@@ -51,7 +58,7 @@ function needsRefresh(lat, lon) {
 function loadCache() {
   try {
     const j = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
-    dbLat = j.lat; dbLon = j.lon; dbTs = j.ts || 0
+    dbLat = j.lat; dbLon = j.lon; dbTs = j.v === DB_VER ? (j.ts || 0) : 0   // format vechi -> redescarca
     buildIndex(j.stations || [])
     return true
   } catch (e) { return false }
@@ -63,23 +70,23 @@ async function download(lat, lon) {
   if (!res.ok) throw new Error('HTTP ' + res.status)
   const j = await res.json()
   const out = []
-  for (const loc of Object.values(j.locations || {})) {
+  for (const [locId, loc] of Object.entries(j.locations || {})) {
     if (!loc || !loc.itu || loc.lat == null || loc.lon == null) continue
     if (haversine(lat, lon, loc.lat, loc.lon) > MAX_RANGE_KM) continue
     for (const s of loc.stations || []) {
       if (!s || s.inactive) continue
       const f = Number(s.freq)
       if (!(f >= 87.5 && f <= 108)) continue
-      const pi = String(s.pi || '').toUpperCase().trim()
-      if (!pi) continue
-      out.push({ f, pi, ps: s.ps || '', e: Number(s.erp) || 1, n: s.station || '', i: loc.itu, la: loc.lat, lo: loc.lon })
+      const pi = String(s.pi || '').toUpperCase().trim()   // poate lipsi (ex. intrari -HD)
+      out.push({ f, pi, ps: s.ps || '', e: Number(s.erp) || 0, n: s.station || '', i: loc.itu, la: loc.lat, lo: loc.lon,
+                 l: loc.name || loc.location || loc.city || '', s: locId, p: s.pol || '' })
     }
   }
   dbLat = lat; dbLon = lon; dbTs = Date.now()
   buildIndex(out)
   fs.mkdirSync(DATA_DIR, { recursive: true })
-  fs.writeFileSync(DB_FILE, JSON.stringify({ lat, lon, ts: dbTs, stations: out }))
-  info(`[FMLOGO] Baza fmdx: ${out.length} emitatoare FM, ${index.size} chei`)
+  fs.writeFileSync(DB_FILE, JSON.stringify({ v: DB_VER, lat, lon, ts: dbTs, stations: out }))
+  info(`[FMLOGO] Baza fmdx: ${out.length} emitatoare FM, ${index.size} chei, ${siteIndex.size} amplasamente`)
 }
 
 async function ensureDb(lat, lon) {
@@ -179,7 +186,51 @@ async function resolveLogo(freqKhz, pi) {
   return fetchLogo(m.i, pi, m.n)
 }
 
+// Emitatoarele din baza fmdx pentru frecventa + PI (pop-up harta la hover pe PI)
+function scoreOf(c, lat, lon) {
+  const d = Math.max(haversine(lat, lon, c.la, c.lo), 0.1)
+  const erp = c.e > 0 ? c.e : 1
+  return erp === 0.001 ? erp / d : (10 * Math.log10(erp * 1000)) / d
+}
+
+function bearing(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180
+  const y = Math.sin((lon2 - lon1) * rad) * Math.cos(lat2 * rad)
+  const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos((lon2 - lon1) * rad)
+  return Math.round((Math.atan2(y, x) / rad + 360) % 360)
+}
+
 function registerFmLogo(app) {
+  app.get('/fmtx', async (req, res) => {
+    const freq = parseInt(req.query.freq)
+    const pi = String(req.query.pi || '').toUpperCase().trim()
+    if (!(freq >= 64000 && freq <= 108000) || !/^[0-9A-F]{4}$/.test(pi)) return res.status(400).json({ error: 'bad params' })
+    const cfg = readCfg()
+    const lat = Number(cfg.location?.lat), lon = Number(cfg.location?.lon)
+    if (!lat && !lon) return res.json({ rx: null, list: [], error: 'no location' })
+    try { if (!(await ensureDb(lat, lon))) throw new Error() } catch (e) { return res.json({ rx: { lat, lon }, list: [], error: 'db unavailable' }) }
+    const ps = Number(state.fmFreq) === freq ? (state.fmPS || '') : ''
+    const best = lookup(freq, pi, ps, lat, lon)
+    const cands = (index?.get(`${freq / 1000}|${pi}`) || []).slice()
+      .sort((a, b) => scoreOf(b, lat, lon) - scoreOf(a, lat, lon)).slice(0, 25)
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({
+      rx: { lat, lon },
+      list: cands.map(c => ({
+        name: c.n, ps: c.ps, loc: c.l || '', itu: c.i, erp: c.e, lat: c.la, lon: c.lo,
+        km: Math.round(haversine(lat, lon, c.la, c.lo)), best: c === best
+      })),
+      // amplasamentul emitatorului probabil, cu toate statiile de acolo (ca pe maps.fmdx.org)
+      site: best ? {
+        name: best.l || '', itu: best.i,
+        km: Math.round(haversine(lat, lon, best.la, best.lo)), az: bearing(lat, lon, best.la, best.lo),
+        stations: (siteIndex?.get(best.s || `${best.la},${best.lo}`) || [])
+          .slice().sort((a, b) => a.f - b.f || a.n.localeCompare(b.n))
+          .map(x => ({ f: x.f, name: x.n, pi: x.pi, erp: x.e, pol: x.p, cur: x === best }))
+      } : null
+    })
+  })
+
   app.get('/fmlogo', async (req, res) => {
     const freq = parseInt(req.query.freq)
     const pi = String(req.query.pi || '').toUpperCase().trim()

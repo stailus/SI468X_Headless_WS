@@ -24,21 +24,162 @@ let pendingServiceTimer = null
 let epgGrabOwnerWs = null
 let epgGrabOwnerIp = null
 let epgGrabTimeout = null
+let epgGrabMode = null        // 'manual' (buton, blocheaza UI) | 'auto' (fundal, fara blocare) | null
+let epgGrabEnsemble = null    // muxul pe care ruleaza grab-ul
+let epgGrabSvc = null
+let epgAutoKey = null         // tune|ensemble pe care s-a incercat deja grab-ul automat
+let epgAutoTimer = null
 let fmSeekTimer = null
 let fmSeekDirection = 0
 
-function epgGrabActive() { return epgGrabOwnerWs !== null }
+function epgGrabActive() { return epgGrabMode !== null }
+function epgGrabLocked() { return epgGrabMode === 'manual' }   // doar grab-ul manual blocheaza UI-ul
 
 function doStopEpgGrab(reason) {
   if (!epgGrabActive()) return
-  if (epgGrabTimeout) { clearTimeout(epgGrabTimeout); epgGrabTimeout = null }
+  if (epgGrabTimeout) { clearInterval(epgGrabTimeout); epgGrabTimeout = null }
+  const mode = epgGrabMode, ens = epgGrabEnsemble, svc = epgGrabSvc
+  epgGrabMode = null
+  epgGrabEnsemble = null
+  epgGrabSvc = null
   epgGrabOwnerWs = null
   epgGrabOwnerIp = null
-  const { stopEpgGrab } = require('./serial')
+  const { stopEpgGrab, getEpgProgress } = require('./serial')
+  const prog = getEpgProgress()
   stopEpgGrab()
   if (port) port.write('EPGSTOP=0\n')
-  info(`EPG grab stopped: ${reason}`)
-  broadcast({ type: 'epgGrabStatus', status: 'processing' })
+  const kd = prog.kinds ? ' ' + Object.entries(prog.kinds).map(([k, v]) => `${k} ${v.done}/${v.total}`).join(', ') : ''
+  info(`EPG grab stopped (${mode}): ${reason} [${prog.done}/${prog.total}${kd}]`)
+  // automat: intra in cooldown-ul de 24h doar daca s-a primit tot caruselul
+  if (mode === 'auto' && prog.complete) recordEpgGrab(ens, state.ensembleName, svc?.id, svc?.name, prog.kinds, prog.manifest)
+  if (prog.complete && prog.kinds) spiKinds.set(ens, prog.kinds)
+  broadcast({ type: 'epgGrabStatus', status: 'processing', auto: mode === 'auto' })
+  broadcast(spiStatusMsg())
+  // dupa SPI (complet, neschimbat sau incomplet): RadioDNS pentru posturile ramase fara logo
+  // (la parsare, serial.js il reprogrameaza dupa ce logo-urile SPI sunt scrise)
+  if (reason !== 'retune' && reason !== 'scan' && reason !== 'mux changed') maybeRadioDns(true)
+  // dupa SPI: site-ul BWS al muxului, daca are (aceeasi cale din firmware, deci pe rand)
+  if (reason !== 'retune' && reason !== 'scan' && reason !== 'mux changed' && reason !== 'mode-switch-fm') require('./bws').maybeStart()
+}
+
+// tune nou (resetMuxState): revenirea pe un mux = vizita noua -> SPI automat poate reincerca
+function onMuxReset() { epgAutoKey = null }
+
+// apelat din serial.js cand caruselul MOT e complet / a expirat (3 rotatii)
+function onEpgCarouselEnd(reason) { doStopEpgGrab(reason) }
+
+// ── RadioDNS: logo-uri prin internet DOAR pentru posturile fara logo SPI ─────
+// - mux fara serviciu SPI: la ~8 s dupa lista de servicii (sa apuce si $DSUA)
+// - mux cu SPI: dupa ce descarcarea SPI s-a terminat (serial.js -> maybeRadioDns(true))
+let radiodnsKey = null, radiodnsTimer = null
+function maybeRadioDns(afterSpi = false) {
+  if (readConfig().radiodns?.enabled === false) return
+  if (state.mode !== 'dab' || state.scanning || !state.ensemble) return
+  const key = `${state.tune}|${state.ensemble}`
+  if (!afterSpi && radiodnsKey === key) return
+  radiodnsKey = key
+  if (radiodnsTimer) clearTimeout(radiodnsTimer)
+  radiodnsTimer = setTimeout(() => {
+    radiodnsTimer = null
+    if (`${state.tune}|${state.ensemble}` !== key || state.mode !== 'dab' || state.scanning || epgGrabActive()) return
+    // ECC-ul muxului inca necunoscut: nu intrebam cu o tara gresita; reincercam la urmatoarea lista de servicii
+    if (!/^[0-9a-f]{2}$/i.test(state.ensembleEcc || '') || /^00$/.test(state.ensembleEcc)) { radiodnsKey = null; return }
+    // muxul are SPI care inca nu s-a descarcat -> asteptam SPI-ul (revine din serial.js)
+    if (!afterSpi && findEpgService() && !checkEpgGrabCooldown(state.ensemble).blocked) return
+    const services = (state.servicesList || []).filter(s => s.type !== '3' && s.sid)
+    require('./radiodns').checkMux(state.ensembleEcc, state.ensemble, services, () => {
+      broadcast({ type: 'spiLogos' })                          // pagina reincarca harta de logo-uri
+      if (!state.slideshow && state.service) broadcast(require('./serial').serviceImageMsg(state.service))
+    }).catch(() => {})
+  }, afterSpi ? 1000 : 8000)
+}
+
+// Starea SPI (EPG / logo-uri) a muxului curent, pentru chip-ul "SPI" din pagina:
+// have = descarcat complet in ultimele 24h, loading = grab in curs (progresul vine separat: epgProgress)
+const spiKinds = new Map()   // ensemble -> tipurile din ultimul carusel complet
+function spiStatusMsg() {
+  const ens = state.ensemble
+  let epg = false
+  try { epg = require('./epg').hasEpgData(ens) } catch (e) {}
+  return { type: 'spiStatus', ensemble: ens || null, available: !!findEpgService(), loading: epgGrabActive(), epg,
+           have: !!ens && checkEpgGrabCooldown(ens).blocked,
+           kinds: (ens && (spiKinds.get(ens) || readEpgGrabLog()[ens]?.kinds)) || null }
+}
+
+// Setup -> Saved DAB Muxes: jurnalul descarcarilor SPI si resetarea lui (re-download)
+function listEpgGrabs() { return readEpgGrabLog() }
+function resetEpgGrab(ensembleId) {   // ensembleId = null -> toate
+  const log = readEpgGrabLog()
+  const same = (a, b) => String(a).toUpperCase() === String(b).toUpperCase()
+  for (const k of Object.keys(log)) if (ensembleId == null || same(k, ensembleId)) { delete log[k]; spiKinds.delete(k) }
+  fs.writeFileSync(EPG_GRAB_LOG, JSON.stringify(log, null, 2))
+  info(`SPI download log reset: ${ensembleId == null ? 'all muxes' : 'mux ' + ensembleId}`)
+  // muxul curent -> descarcarea porneste imediat (fara retune / restart)
+  if (state.ensemble && (ensembleId == null || same(state.ensemble, ensembleId))) {
+    epgAutoKey = null
+    maybeStartAutoEpg()
+  }
+  broadcast(spiStatusMsg())
+}
+
+// Serviciul SPI (EPG / logo-uri) al muxului:
+//  1. dupa tipul de aplicatie declarat (FIG 0/13, linia $DSUA de la firmware): UA 0x007 = SPI
+//  2. fallback (firmware vechi / FIG 0/13 inca nesosit): serviciu de date cu "EPG" in nume,
+//     doar daca serviciul nu are deja alte tipuri UA declarate (ex. TPEG numit "... EPG")
+function findEpgService() {
+  const list = state.servicesList || []
+  const byUa = list.find(s => s.type === '3' && Array.isArray(s.ua) && s.ua.includes('007'))
+  if (byUa) return byUa
+  return list.find(s => s.type === '3' && !(Array.isArray(s.ua) && s.ua.length) && String(s.name || '').toUpperCase().includes('EPG'))
+}
+
+// Porneste efectiv grab-ul (comun pentru manual si automat)
+function beginEpgGrab(mode, epgSvc, ws = null, ip = null) {
+  const epgIdx = state.servicesList.indexOf(epgSvc)
+  info(`startEpgGrab (${mode}): idx=${epgIdx} service ${epgSvc.id} (${epgSvc.name}) mux ${state.ensemble}${ip ? ' from (' + ip + ')' : ''}`)
+  const { startEpgGrab } = require('./serial')
+  // inventarul ultimei descarcari complete pe acest mux -> se asteapta doar obiectele noi
+  const known = mode === 'auto' ? (readEpgGrabLog()[state.ensemble]?.manifest || null) : null
+  startEpgGrab(epgSvc.id, epgSvc.name, null, known)
+  port.write(`EPGSTART=${epgIdx}\n`)
+  epgGrabMode = mode
+  epgGrabEnsemble = state.ensemble
+  epgGrabSvc = { id: epgSvc.id, name: epgSvc.name }
+  epgGrabOwnerWs = ws
+  epgGrabOwnerIp = ip
+  broadcast(spiStatusMsg())
+  // limita de timp (oprirea normala vine din serial.js: carusel complet / 3 rotatii):
+  // cat timp vin date noi (obiecte sau segmente noi) se continua pana la 30 min; 5 min fara nimic nou -> stop.
+  // (multe carusele nu-si trimit perioada -> regula celor 3 rotatii nu se poate aplica)
+  const MAX_MS = (mode === 'auto' ? 30 : 8) * 60 * 1000, IDLE_MS = 5 * 60 * 1000
+  epgGrabTimeout = setInterval(() => {
+    const p = require('./serial').getEpgProgress()
+    const now = Date.now()
+    if (p.t0 && now - p.t0 > MAX_MS) { info('EPG grab time limit reached - auto stop'); doStopEpgGrab('timeout') }
+    else if (p.lastGain && now - p.lastGain > IDLE_MS) { info('EPG grab: no new data for 5 min - auto stop'); doStopEpgGrab('no progress') }
+  }, 15000)
+}
+
+// Grab automat: o data pe acord, pe muxul curent, daca are serviciu EPG si nu exista
+// un grab complet in ultimele 24h. Pornit cu 5 s intarziere (dupa restaurarea audio).
+function maybeStartAutoEpg() {
+  if (readConfig().epgAuto?.enabled === false) return
+  if (state.mode !== 'dab' || state.scanning || epgGrabActive() || !state.ensemble) return
+  if (require('./bws').active()) return                     // site BWS in curs pe aceeasi cale
+  const key = `${state.tune}|${state.ensemble}`
+  if (epgAutoKey === key) return
+  if (!findEpgService()) { require('./bws').maybeStart(); return }   // mux fara SPI: direct BWS
+  epgAutoKey = key
+  const cd = checkEpgGrabCooldown(state.ensemble)
+  if (cd.blocked) { info(`Auto EPG: mux ${state.ensemble} grabbed less than 24h ago, skip`); require('./bws').maybeStart(); return }
+  if (epgAutoTimer) clearTimeout(epgAutoTimer)
+  epgAutoTimer = setTimeout(() => {
+    epgAutoTimer = null
+    if (`${state.tune}|${state.ensemble}` !== key || state.mode !== 'dab' || state.scanning ||
+        epgGrabActive() || require('./bws').active() || !port || !port.isOpen) return
+    const svc = findEpgService()
+    if (svc) beginEpgGrab('auto', svc)
+  }, 5000)
 }
 
 // ===== EPG GRAB HISTORY (cooldown 24h per mux) =====
@@ -49,13 +190,15 @@ function readEpgGrabLog() {
   try { return JSON.parse(fs.readFileSync(EPG_GRAB_LOG, 'utf8')) } catch (e) { return {} }
 }
 
-function recordEpgGrab(ensembleId, ensembleName, serviceId, serviceName) {
+function recordEpgGrab(ensembleId, ensembleName, serviceId, serviceName, kinds = null, manifest = null) {
   try {
     const log = readEpgGrabLog()
     const key = ensembleId || 'unknown'
     log[key] = {
       ensembleId, ensembleName, serviceId, serviceName,
-      ts: Date.now(), date: new Date().toISOString()
+      ts: Date.now(), date: new Date().toISOString(),
+      ...(kinds ? { kinds } : {}),        // continutul caruselului pe tipuri (pi/si/gi/img/other)
+      ...(manifest ? { manifest } : {})   // inventarul (nume, dimensiune, tip) -> data viitoare doar ce e nou
     }
     fs.writeFileSync(EPG_GRAB_LOG, JSON.stringify(log, null, 2))
     info(`EPG grab recorded for mux ${key} (${ensembleName || '?'})`)
@@ -86,7 +229,7 @@ function performModeSwitch(mode) {
 
   if (mode === 'fm') {
     if (epgGrabActive()) doStopEpgGrab('mode-switch-fm')
-    saveLastState({ dabTune: state.tune, dabService: state.service })
+    saveLastState({ dabTune: state.tune, ...(state.service != null ? require('./serial').lastServicePatch(state.service) : {}) })
     port.write('MODE=fm\n')
     const cfg3 = readConfig()
     const seekCfg = cfg3.fm?.seek
@@ -94,23 +237,58 @@ function performModeSwitch(mode) {
     if (seekCfg?.snrThreshold  !== undefined) setTimeout(() => port.write(`FMSEEKSNR=${seekCfg.snrThreshold}\n`),   900)
     // cipul porneste FM cu de-emfaza implicita (50us) -> retrimitem alegerea curenta
     setTimeout(() => port.write(`DEEMPH=${getDeemph()}\n`), 1000)
+    // prag AGC FM din setup (cipul porneste FM cu valoarea implicita)
+    if (parseInt(cfg3.fm?.agcThreshold)) setTimeout(() => port.write(`PROP=170C,${parseInt(cfg3.fm.agcThreshold)}\n`), 1050)
+    // porturi HD tinute minte (FW le pierde la restart) — inainte de TUNE
+    const hdPortsCmd = (cfg3.chipType === 4688 || cfg3.chipType === 4689) ? require('./hdservices').initCommand() : null
+    if (hdPortsCmd) setTimeout(() => port.write(`${hdPortsCmd}\n`), 1100)
+    // reglaje fine FM/HD din setup (blend, high-cut, prag HD) — cipul porneste FM cu implicitele
+    {
+      const hdOn = (cfg3.chipType === 4688 || cfg3.chipType === 4689) && cfg3.fm?.hd?.enabled === true
+      require('./fmtuning').fmTuningCommands(cfg3, hdOn).forEach((c, i) => setTimeout(() => port.write(c + '\n'), 1150 + i * 60))
+    }
     const ls = getLastState()
     // Restore frecventa veche — DAR anulabil daca vine un tune explicit (setFmFrequency)
     // inainte sa se declanseze. Asa, selectarea unei statii din UI/Android Auto castiga.
     if (ls.fmFreq) pendingModeRestore = setTimeout(() => { pendingModeRestore = null; port.write(`TUNE=${ls.fmFreq}\n`) }, 1500)
   } else {
     if (state.fmFreq) saveLastState({ fmFreq: state.fmFreq })
+    startDab()
+  }
+  state.mode = mode
+  saveLastState({ mode }) // persista modul nou (la restart porneste corect)
+  broadcast({ type: 'mode', data: mode })
+  return true
+}
+
+// Pornire DAB (MODE=dab + setari din setup + revenire pe canalul/serviciul salvat)
+function startDab() {
+  {
     port.write('MODE=dab\n')
-    const { resetMuxState, setAwaitingTune } = require('./serial')
+    // soft mute / comfort noise DAB din setup (FW porneste DAB cu ele oprite) — inainte de TUNE
+    {
+      const cfgD = readConfig()
+      if (require('./fmtuning').dabAcfValue(cfgD)) setTimeout(() => port.write(require('./fmtuning').dabAcfCmd(cfgD) + '\n'), 300)
+    }
+    const { resetMuxState, setAwaitingTune, armServiceRestore } = require('./serial')
     resetMuxState()
+    armServiceRestore()
     state.service = null
     const ls = getLastState()
     // Restore canal vechi — anulabil daca vine un setTune explicit inainte.
     if (ls.dabTune !== null) pendingModeRestore = setTimeout(() => { pendingModeRestore = null; setAwaitingTune(true); port.write(`TUNE=${ls.dabTune}\n`) }, 500)
   }
-  state.mode = mode
-  saveLastState({ mode }) // persista modul nou (la restart porneste corect)
-  broadcast({ type: 'mode', data: mode })
+}
+
+// Reporneste DAB pe loc (ca o trecere FM -> DAB): unele proprietati (ex. DAB_ACF_ENABLE)
+// le ia cipul doar la pornirea modului. Nu in timpul scanarii / EPG / scanarii continue.
+function restartDab() {
+  if (!port || !port.isOpen || state.mode !== 'dab') return false
+  if (state.scanning || state.dabWatch?.running || epgGrabActive()) return false
+  try { if (require('./scanner').isScanning()) return false } catch (e) {}
+  cancelPendingModeRestore()
+  saveLastState({ dabTune: state.tune, ...(state.service != null ? require('./serial').lastServicePatch(state.service) : {}) })
+  startDab()
   return true
 }
 
@@ -125,6 +303,7 @@ function cancelPendingModeRestore() {
 
 function setSerialPort(p) {
   port = p
+  require('./bws').setPort(p)
 }
 
 function clearFmUiState() {
@@ -146,6 +325,8 @@ function clearFmUiState() {
   state.hdDigital = false
   state.hdAudAcq = false
   state.hdCdnr = 0
+  state.hdDaai = null
+  state.hdPsMode = 0
   state.hdSubs = 0
   state.hdTitle = ''
   state.hdArtist = ''
@@ -179,6 +360,7 @@ function broadcastFmClear() {
 function tuneFmFrequency(freq) {
   clearFmUiState()
   state.fmFreq = freq
+  state.fmFreqTs = Date.now()   // gratie dupa tune (bandscan live, marcaj HD)
   if (port) port.write(`TUNE=${freq}\n`)
   saveLastState({ fmFreq: freq })
   broadcast({ type: 'fmFreq', data: freq })
@@ -209,27 +391,56 @@ function startFmSeek(direction, ip) {
   else               port.write('SEEKDOWN=1\n')
 }
 
-function executePendingService() {
+// Serviciul cerut -> indexul lui in lista CURENTA a firmware-ului. Pagina trimite indexul din lista
+// salvata (poate fi vechi: lista se sorteaza, serviciile apar pe rand dupa tune) plus SID + nume.
+// Ordinea: SID (+ nume, pentru componentele secundare cu acelasi SID) -> nume -> index.
+// final=false: daca lista nu are inca SID-ul, raspunde null (se asteapta).
+function resolveServiceId(req, final = false) {
+  const list = state.servicesList || []
+  const sid = req.sid ? String(req.sid).toUpperCase() : null
+  if (sid) {
+    const bySid = list.filter(s => s.sid && String(s.sid).toUpperCase() === sid)
+    const hit = bySid.find(s => req.name && s.name === req.name) || bySid.find(s => s.parent == null) || bySid[0]
+    if (hit) return String(hit.id)
+    if (!final) return null
+  }
+  if (req.name) {
+    const byName = list.find(s => s.name === req.name)
+    if (byName) return String(byName.id)
+    if (!final && sid) return null
+  }
+  return list.some(s => String(s.id) === String(req.id)) || final ? String(req.id) : null
+}
+
+function executePendingService(final = true) {
   if (!pendingService) return
-  const { id, ip } = pendingService
+  const id = resolveServiceId(pendingService, final)
+  if (id === null) return                                    // inca nu e in lista: mai asteptam
+  const { ip } = pendingService
   pendingService = null
+  if (!/^[0-9A-Fa-f]{1,8}$/.test(String(id))) return
   if (pendingServiceTimer) { clearTimeout(pendingServiceTimer); pendingServiceTimer = null }
   info(`setService (pending executed): ${id} from (${ip})`)
   port.write(`SERVICE=${id}\n`)
   const ch = parseInt(state.tune)
-  const defaultImg = fs.readFileSync('./public/images/default.jpg').toString('base64')
-  broadcast({ type: 'activeService', ch, id: String(id) })
-  broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: defaultImg })
+  broadcast({ type: 'activeService', ch, id: String(id), sid: require('./serial').sidOf(id) })
+  broadcast(require('./serial').serviceImageMsg(id))   // logo SPI daca exista
   broadcast({ type: 'clearDynamicLabel' })
   state.dynamicLabel = ''
 }
 
 function onServicesListReady() {
+  // grab pornit pe alt mux (acord facut pe alta cale) -> opreste-l
+  if (epgGrabActive() && epgGrabEnsemble && state.ensemble && state.ensemble !== epgGrabEnsemble) doStopEpgGrab('mux changed')
+  maybeStartAutoEpg()
+  maybeRadioDns()
+  broadcast(spiStatusMsg())
+  broadcast(require('./bws').statusMsg())
   if (!pendingService) return
-  const { id } = pendingService
-  const exists = state.servicesList.some(s => String(s.id) === String(id))
-  if (exists) executePendingService()
+  executePendingService(false)          // doar daca serviciul cerut e deja in lista
 }
+// apelat dupa $SIDS / $SEC: SID-urile au venit -> serviciul cerut se poate gasi dupa SID
+function retryPendingService() { if (pendingService) executePendingService(false) }
 
 function broadcast(msg) {
   const str = JSON.stringify(msg)
@@ -241,9 +452,11 @@ function broadcast(msg) {
 }
 
 function initWebSocket(server) {
-  wssData  = new WebSocketServer({ noServer: true })
-  wssAudio = new WebSocketServer({ noServer: true })
-  wssRds   = new WebSocketServer({ noServer: true })
+  // maxPayload: implicit in 'ws' e 100 MB -> cateva mesaje mari umplu memoria.
+  // Clientii trimit doar comenzi JSON mici; audio/rds nu primesc nimic.
+  wssData  = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 })
+  wssAudio = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  wssRds   = new WebSocketServer({ noServer: true, maxPayload: 1024 })
 
   server.on('upgrade', (request, socket, head) => {
     if (request.url === '/data-ws') {
@@ -331,6 +544,9 @@ function initWebSocket(server) {
   wssData.on('connection', (ws, req) => {
     connectionCount++
     const ip = ipFromReq(req)
+    // Logat in /setup (cookie-ul de sesiune vine si la conexiunea WS): doar atunci
+    // schimbarile se salveaza in config.json si se poate forta EPG peste cooldown
+    const isAdmin = (() => { try { return require('./setup').isValidSession(req) } catch (e) { return false } })()
     const clientId = registerClient('data-ws', req)
 
     const geo = geoip.lookup(ip)
@@ -346,18 +562,23 @@ function initWebSocket(server) {
 
     broadcast({ type: 'connectionCount', count: connectionCount })
 
-    const defaultImg = fs.readFileSync('./public/images/default.jpg').toString('base64')
+    // fara SLS inca: logo-ul SPI al serviciului curent (sau imaginea implicita)
+    const noSls = state.slideshow ? null : require('./serial').serviceImageMsg(state.mode === 'dab' ? state.service : null)
     const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
     const fullState = {
       type: 'fullState',
       ...state,
-      slideshow:       state.slideshow || defaultImg,
+      slideshow:       state.slideshow || noSls.data,
+      slideshowMime:   state.slideshow ? (state.slideshowMime || 'image/jpeg') : noSls.mime,
       hasSlideshow:    !!state.slideshow,
       fmBandscan:      state.fmBandscan || null,
+      hdStations:      require('./hdservices').stationList(),
       rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
       hdRadioEnabled:  cfg.fm?.hd?.enabled === true, // tab-ul HD Radio din "More Info"
       deemph:          getDeemph(),
+      serverTz:        (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch (e) { return 'UTC' } })(), // ceasul din header
       uiTheme:         config.ui?.theme || 'cyan',
+      uiSkin:          ({ neon: 'classic', clean: 'modern' })[config.ui?.skin] || config.ui?.skin || 'modern',
       serverName:      cfg.server?.name || 'Si468X Webserver',
       build:           APP_VERSION,
       uiLang:          cfg.ui?.lang || "en",
@@ -371,6 +592,9 @@ function initWebSocket(server) {
       dabEnabled:      cfg.dab?.enabled !== false,
       location:        cfg.location || { lat: 0, lon: 0 },
       audioCodec:      cfg.audio?.codec === 'aac' ? 'aac' : 'mp3',
+      // encodare duala: /stream da ambele formate (butonul REC poate alege)
+      audioDual:       cfg.audio?.dualEncode === true,
+      audioBitrates:   { mp3: cfg.audio?.mp3Bitrate || cfg.audio?.bitrate || '320k', aac: cfg.audio?.aacBitrate || cfg.audio?.bitrate || '128k' },
       audioBitrate:    (() => { const dc = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'; return cfg.audio?.[dc + 'Bitrate'] || cfg.audio?.bitrate || (dc === 'aac' ? '128k' : '320k') })(),
       // FM
       mode:      state.mode    || 'dab',
@@ -398,6 +622,9 @@ function initWebSocket(server) {
       hdDigital: state.hdDigital || false,
       hdAudAcq:  state.hdAudAcq  || false,
       hdCdnr:    state.hdCdnr    || 0,
+      hdDaai:    state.hdDaai ?? null,
+      hdPsMode:  state.hdPsMode || 0,
+      hdCodec:   state.hdCodec,
       hdSubs:    state.hdSubs    || 0,
       hdTitle:   state.hdTitle   || '',
       hdArtist:  state.hdArtist  || '',
@@ -423,8 +650,15 @@ function initWebSocket(server) {
     ws.send(JSON.stringify(fullState))
 
     // Daca EPG grab e activ, anunta noul client
-    if (epgGrabActive()) {
+    if (epgGrabLocked()) {
       ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'grabbing', ownerIp: epgGrabOwnerIp }))
+    }
+    if (state.mode === 'dab') ws.send(JSON.stringify(spiStatusMsg()))
+    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./serial').jmlStatusMsg())) } catch (e) {}
+    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./bws').statusMsg())) } catch (e) {}
+    if (epgGrabActive()) {
+      const p = require('./serial').getEpgProgress()
+      ws.send(JSON.stringify({ type: 'epgProgress', active: true, done: p.done, total: p.total, kinds: p.kinds }))
     }
 
     ws.on('message', raw => {
@@ -435,7 +669,7 @@ function initWebSocket(server) {
       // ===== BLOCAJ EPG GRAB =====
       // In timpul EPG grab: DOAR setService (pe muxul curent), stopEpgGrab si setLeds sunt permise
       const epgAllowed = ['setService', 'stopEpgGrab', 'setLeds']
-      if (epgGrabActive() && !epgAllowed.includes(msg.type)) {
+      if (epgGrabLocked() && !epgAllowed.includes(msg.type)) {
         ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'locked', ownerIp: epgGrabOwnerIp }))
         return
       }
@@ -493,7 +727,22 @@ function initWebSocket(server) {
         info(`FM bandscan started from (${ip})`)
         state.fmBandscanning = true
         broadcast({ type: 'fmBandscanStart' })
-        port.write('BANDSCAN=1\n')
+        // test (din consola browserului):
+        //   wsSend({type:'startFmBandscan', settle:150, attune:1})
+        //   wsSend({type:'startFmBandscan', start:87900, stop:107900, step:200})
+        const settle = parseInt(msg.settle), attune = msg.attune ? 1 : 0
+        const hasSettle = Number.isInteger(settle) && settle >= 0 && settle <= 500
+        let start = parseInt(msg.start), stop = parseInt(msg.stop), step = parseInt(msg.step)
+        const hasRange = Number.isInteger(start) && Number.isInteger(stop) && Number.isInteger(step) &&
+                         start >= 76000 && stop <= 108000 && start < stop && step >= 50 && step <= 1000
+        if (!hasRange) { start = 87500; stop = 108000; step = 100 }
+        if (hasSettle || hasRange) {
+          const s = hasSettle ? settle : 10
+          info(`FM bandscan test: ${start}-${stop}/${step} settle=${s}ms attune=${attune}`)
+          port.write(`BANDSCAN=${start},${stop},${step},${s},${attune}\n`)
+        } else {
+          port.write('BANDSCAN=1\n')
+        }
       }
 
       if (msg.type === 'stopFmSeek') {
@@ -504,25 +753,31 @@ function initWebSocket(server) {
 
       // ===== DAB COMMANDS =====
       if (msg.type === 'setService') {
-        const svcId = String(msg.id)
-        const exists = state.servicesList.some(s => String(s.id) === svcId)
-        if (exists) {
+        // doar index / SID (hex); altfel textul ar ajunge direct in comanda SERVICE=
+        if (!/^[0-9A-Fa-f]{1,8}$/.test(String(msg.id))) return
+        const req = { id: String(msg.id),
+                      sid: /^[0-9A-Fa-f]{4,8}$/.test(String(msg.sid || '')) ? String(msg.sid) : null,
+                      name: typeof msg.name === 'string' ? msg.name.slice(0, 64) : null }
+        const resolved = resolveServiceId(req, false)
+        const svcId = resolved !== null ? resolved : req.id
+        if (resolved !== null) {
+          if (svcId !== req.id) info(`setService: ${req.id} -> ${svcId} (by SID ${req.sid || '-'} / name)`)
           info(`setService: ${svcId} from (${ip})`)
           port.write(`SERVICE=${svcId}\n`)
           const ch = parseInt(state.tune)
-          const defaultImg = fs.readFileSync('./public/images/default.jpg').toString('base64')
-          broadcast({ type: 'activeService', ch, id: svcId })
-          broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: defaultImg })
+          broadcast({ type: 'activeService', ch, id: svcId, sid: require('./serial').sidOf(svcId) })
+          broadcast(require('./serial').serviceImageMsg(svcId))   // logo SPI daca exista
           broadcast({ type: 'clearDynamicLabel' })
           state.dynamicLabel = ''
         } else {
-          info(`setService: ${svcId} from (${ip}) [pending - servicesList empty]`)
+          info(`setService: ${svcId} from (${ip}) [pending - not in the list yet]`)
           if (pendingServiceTimer) clearTimeout(pendingServiceTimer)
-          pendingService = { id: svcId, ip }
+          pendingService = { ...req, ip }
+          // cu SID: asteptam pana apare in lista (max 8 s); fara: ca inainte, 3 s
           pendingServiceTimer = setTimeout(() => {
             info(`setService: ${svcId} from (${ip}) [pending timeout - forced]`)
-            executePendingService()
-          }, 3000)
+            executePendingService(true)
+          }, req.sid ? 8000 : 3000)
         }
       }
 
@@ -534,6 +789,7 @@ function initWebSocket(server) {
           return
         }
         cancelPendingModeRestore()  // tune explicit -> anuleaza restore-ul de mod programat
+        if (epgGrabActive()) doStopEpgGrab('retune')   // grab automat: se pastreaza ce s-a primit complet
         const { resetMuxState, logSerial, setAwaitingTune } = require('./serial')
         logSerial(`>>> TUNE=${ch} (sent, prev tune=${state.tune} EID=${state.ensemble})`)
         resetMuxState()
@@ -550,6 +806,7 @@ function initWebSocket(server) {
       }
 
       if (msg.type === 'startScan') {
+        if (epgGrabActive()) doStopEpgGrab('scan')
         const { startScan } = require('./scanner')
         startScan(ws)
       }
@@ -562,12 +819,12 @@ function initWebSocket(server) {
         const val = msg.enabled ? 1 : 0
         info(`setLeds: ${val} from (${ip})`)
         port.write(`LEDS=${val}\n`)
-        state.leds = msg.enabled
-        broadcast({ type: 'leds', data: msg.enabled })
-        try {
+        state.leds = !!msg.enabled
+        broadcast({ type: 'leds', data: !!msg.enabled })
+        if (isAdmin) try {     // vizitatorii schimba doar pana la restart
           const cfgPath = path.join(__dirname, '../config.json')
           const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
-          cfg.leds = { enabled: msg.enabled }
+          cfg.leds = { enabled: !!msg.enabled }
           fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2))
         } catch(e) { warn('Failed to save leds config: ' + e.message) }
       }
@@ -596,14 +853,22 @@ function initWebSocket(server) {
         }
       }
 
+      // Grab manual din pagina dezactivat: descarcarea SPI/EPG e automata (vezi maybeStartAutoEpg).
+      // Pentru o descarcare fortata: sterge epg-grab-log.json si restart.
+      // (codul de mai jos ramane nefolosit pana la curatenie)
       if (msg.type === 'startEpgGrab') {
-        if (epgGrabActive()) {
+        info(`startEpgGrab from (${ip}) ignored: manual grab disabled (auto download)`)
+        ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'error', msg: 'Manual grab disabled — EPG downloads automatically' }))
+        return
+      }
+      if (msg.type === 'startEpgGrab') {
+        if (epgGrabLocked()) {
           ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'locked', ownerIp: epgGrabOwnerIp }))
           return
         }
         // Cooldown 24h per mux — nu lasa pe nimeni sa re-grab-uiasca acelasi ensemble
         const cooldown = checkEpgGrabCooldown(state.ensemble)
-        if (cooldown.blocked && !msg.force) {
+        if (cooldown.blocked && !(msg.force && isAdmin)) {
           info(`startEpgGrab BLOCKED for mux ${state.ensemble}: ${cooldown.hoursLeft}h cooldown left`)
           ws.send(JSON.stringify({
             type: 'epgGrabStatus', status: 'cooldown',
@@ -613,25 +878,15 @@ function initWebSocket(server) {
           }))
           return
         }
-        const epgSvc = state.servicesList.find(s => s.type === '3' && s.name.toUpperCase().includes('EPG'))
+        const epgSvc = findEpgService()
         if (!epgSvc) {
           ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'error', msg: 'No EPG service found' }))
           return
         }
-        const epgIdx = state.servicesList.indexOf(epgSvc)
-        info(`startEpgGrab: idx=${epgIdx} service ${epgSvc.id} (${epgSvc.name}) mux ${state.ensemble} from (${ip})`)
-        const { startEpgGrab } = require('./serial')
-        startEpgGrab(epgSvc.id, epgSvc.name, null)
-        port.write(`EPGSTART=${epgIdx}\n`)
-        epgGrabOwnerWs = ws
-        epgGrabOwnerIp = ip
+        if (epgGrabActive()) doStopEpgGrab('manual grab requested')   // grab automat in curs -> devine manual
+        beginEpgGrab('manual', epgSvc, ws, ip)
         // Inregistreaza in istoric (pentru cooldown)
         recordEpgGrab(state.ensemble, state.ensembleName, epgSvc.id, epgSvc.name)
-        // Timeout 8 minute
-        epgGrabTimeout = setTimeout(() => {
-          info('EPG grab timeout - auto stop')
-          doStopEpgGrab('timeout')
-        }, 8 * 60 * 1000)
         broadcast({ type: 'epgGrabStatus', status: 'grabbing', serviceId: epgSvc.id, serviceName: epgSvc.name })
       }
 
@@ -657,7 +912,7 @@ function initWebSocket(server) {
           port.write(`Z=${ant}\n`)
           state.antenna = ant
           broadcast({ type: 'antenna', data: ant })
-          try {
+          try {   // antena aleasa ramane si dupa restart (oricine o schimba)
             const cfgPath = path.join(__dirname, '../config.json')
             const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
             if (cfg.antenna) cfg.antenna.current = ant
@@ -695,4 +950,5 @@ function broadcastRdsRaw(text) {
   })
 }
 
-module.exports = { initWebSocket, broadcast, setSerialPort, onServicesListReady, stopFmSeek, broadcastRdsRaw, performModeSwitch }
+module.exports = { resolveServiceId, retryPendingService, onMuxReset, epgBusy: epgGrabActive, initWebSocket, broadcast, setSerialPort, onServicesListReady, onEpgCarouselEnd, listEpgGrabs, resetEpgGrab, spiStatusMsg, findEpgService, maybeStartAutoEpg, maybeRadioDns, stopFmSeek, broadcastRdsRaw, performModeSwitch, restartDab }
+require('./bws').setBroadcast(broadcast)

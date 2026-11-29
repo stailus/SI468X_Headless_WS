@@ -60,11 +60,17 @@ function updateSignal(data) {
   const isLocked  = data.LOCK === '1' || data.LOCK === 1
 
   // CNR: carrier-to-noise DAB (AN649: 0-54 dB). Ca SNR, fara lock nu e masurat -> "-".
-  setBar('cnr', isLocked ? normalize(data.CNR, 0, 54) : 0)
+  // CNR si SNR pot fi negative la semnal slab (sub zgomot): bara porneste de la o valoare
+  // negativa, ca sa se vada si atunci; rosu sub 0, galben sub pragul dat (CNR 5 dB)
+  setBar('cnr', isLocked ? normalize(data.CNR, -10, 40) : 0)
+  setBarZone('cnr', isLocked ? parseFloat(data.CNR) : NaN, 5)
   setBar('fic', normalize(data.FIC,  0, 100))
   // SNR: estimarea digitala DAB (AN649: unsigned 0-20 dB). Fara lock, chipul nu
   // are semnal de masurat -> valoarea 0 e "N/A", nu o masuratoare reala. Afisam "-".
-  if (data.SNR !== undefined) setBar('snr', isLocked ? normalize(data.SNR, 0, 20) : 0)
+  if (data.SNR !== undefined) {
+    setBar('snr', isLocked ? normalize(data.SNR, -20, 20) : 0)
+    setBarZone('snr', isLocked ? parseFloat(data.SNR) : NaN, 0)
+  }
 
   const cnr = parseFloat(data.CNR)
   const fic = parseFloat(data.FIC)
@@ -76,10 +82,26 @@ function updateSignal(data) {
   // SNR valid cu lock (AN649: 0-20 dB). Fara lock -> "-" (nemasurat)
   if (snrEl) snrEl.textContent = (isLocked && !isNaN(snr)) ? (snr.toFixed(0) + ' dB') : '-'
 
+  updateFibErrors(data, isLocked)
+
+  // CU decodate = marimea sub-canalului ascultat (in timpul SPI se aduna si cel de date -> nu actualizam)
+  const cu = parseInt(data.CU)
+  if (isLocked && cu > 0 && !(typeof epgGrabbing !== 'undefined' && epgGrabbing)) {
+    window._lastCu = cu
+    const cuEl = document.getElementById('svcCuVal')
+    if (cuEl && typeof cuText === 'function') cuEl.textContent = cuText(cu)
+  }
+
   const lockEl    = document.getElementById('lock')
   const lockLabel = document.getElementById('lockLabel')
   if (lockEl)    lockEl.classList.toggle('locked', isLocked)
-  if (lockLabel) lockLabel.textContent = isLocked ? 'Locked' : 'No Lock'
+  if (lockLabel) lockLabel.textContent = isLocked ? t('locked') : t('no_lock')
+}
+
+function setBarZone(id, v, warnBelow) {
+  const el = document.getElementById(id)
+  if (!el) return
+  el.style.background = isNaN(v) ? '' : v < 0 ? 'var(--sig-weak, #e74c3c)' : v < warnBelow ? 'var(--sig-mid, #f1c40f)' : ''
 }
 
 function setBar(id, value) {
@@ -91,4 +113,45 @@ function normalize(val, min, max) {
   val = parseFloat(val)
   if (isNaN(val)) return 0
   return Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100))
+}
+
+// ===== FIC ERRORS =====
+// FIBERR = FIB-uri cu erori cumulate de la acord. Rata = diferenta pe ultimele ~5 s;
+// istoricul = erori noi pe fiecare secunda, ultimele 30 s. Contor scazut = acord nou -> reset.
+const FIB_HIST_LEN = 30
+let fibWin = [], fibHist = [], fibSec = null, fibSecBase = null
+function fibReset() { fibWin = []; fibHist = []; fibSec = null; fibSecBase = null }
+function updateFibErrors(data, isLocked) {
+  const row = document.getElementById('fibErrRow')
+  const valEl = document.getElementById('fibErrVal')
+  const spark = document.getElementById('fibSpark')
+  if (!row || !valEl || !spark) return
+  const total = parseInt(data.FIBERR)
+  if (!isLocked || isNaN(total)) {
+    fibReset(); valEl.textContent = '-'; valEl.className = 'sig-value'; spark.innerHTML = ''; row.title = ''
+    return
+  }
+  const now = Date.now()
+  if (fibWin.length && total < fibWin[fibWin.length - 1].v) fibReset()
+  fibWin.push({ t: now, v: total })
+  while (fibWin.length > 2 && now - fibWin[0].t > 5000) fibWin.shift()
+
+  // galeti de 1 s pentru istoric
+  const sec = Math.floor(now / 1000)
+  if (fibSec === null) { fibSec = sec; fibSecBase = total }
+  while (fibSec < sec) {
+    fibHist.push(Math.max(0, total - fibSecBase)); fibSecBase = total; fibSec++
+    if (fibHist.length > FIB_HIST_LEN) fibHist.shift()
+    if (sec - fibSec > FIB_HIST_LEN) { fibSec = sec; break }
+  }
+
+  const dt = (now - fibWin[0].t) / 1000
+  const rate = dt >= 1 ? (total - fibWin[0].v) / dt : 0
+  valEl.textContent = rate.toFixed(1) + '/s'
+  valEl.className = 'sig-value ' + (rate === 0 ? 'ok' : rate < 3 ? 'warn' : 'bad')
+  row.title = `FIC errors: ${total} since tune`
+
+  const max = Math.max(5, ...fibHist)
+  const bars = Array(FIB_HIST_LEN - fibHist.length).fill(0).concat(fibHist)
+  spark.innerHTML = bars.map(n => `<i class="${n === 0 ? '' : n < 3 ? 'e1' : 'e2'}" style="height:${n ? Math.max(15, n / max * 100) : 8}%"></i>`).join('')
 }

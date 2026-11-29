@@ -3,7 +3,7 @@
 
 const THEMES = {
   cyan: {
-    name: 'Cyan (default)',
+    name: 'Cyan',
     vars: {
       '--accent': '#00d2ff', '--accent-rgb': '0,210,255',
       '--accent2': '#00ff88', '--accent3': '#ff6b35'
@@ -58,6 +58,13 @@ const THEMES = {
       '--accent2': '#ffb347', '--accent3': '#ffd23f'
     }
   },
+  mint: {
+    name: 'Mint / FM-DX',
+    vars: {
+      '--accent': '#58dbab', '--accent-rgb': '88,219,171',
+      '--accent2': '#7fe3c0', '--accent3': '#ff5776'
+    }
+  },
   lime: {
     name: 'Lime / Acid',
     vars: {
@@ -65,6 +72,14 @@ const THEMES = {
       '--accent2': '#d9f99d', '--accent3': '#4ade80'
     }
   }
+}
+
+// Fontul unei roluri din skin-ul curent (pt. canvas, unde var() nu merge)
+function skinFont(varName, fallback) {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
+    return v || fallback
+  } catch (e) { return fallback }
 }
 
 function applyTheme(id) {
@@ -106,6 +121,65 @@ window.addEventListener('storage', (e) => {
   } catch (e) {}
 })()
 
+// ===== SKIN (aspectul paginii: fonturi, spatieri, stil) =====
+// css/base.css = structura (fixa), css/skins/<id>.css = aspectul. Implicitul vine de la
+// server (injectat in index.html); fiecare browser poate alege altul (localStorage ui_skin).
+function currentSkin() {
+  return document.documentElement.getAttribute('data-skin') || 'modern'
+}
+
+function applySkin(id, persist) {
+  if (!/^[a-z0-9_-]+$/.test(id || '')) return
+  const link = document.getElementById('skinCss')
+  if (persist) { try { localStorage.setItem('ui_skin', id) } catch (e) {} }
+  if (!link || currentSkin() === id) return
+  const v = (link.getAttribute('href').split('?')[1] || '')
+  link.onload = () => { if (typeof window.redrawThemedCanvases === 'function') window.redrawThemedCanvases() }
+  link.setAttribute('href', '/css/skins/' + id + '.css' + (v ? '?' + v : ''))
+  document.documentElement.setAttribute('data-skin', id)
+}
+
+function resetSkin() {
+  try { localStorage.removeItem('ui_skin') } catch (e) {}
+  applySkin(window._serverDefaultSkin || document.documentElement.getAttribute('data-server-skin') || 'modern', false)
+}
+
+// Pagina principala (<html data-skin>): scrie <link id="skinCss"> in timpul parsarii, cu skin-ul
+// ales local sau implicitul serverului. Fiind scris in <head>, browserul asteapta CSS-ul inainte
+// sa afiseze ceva - nu mai apare pagina fara aspect la Ctrl+F5.
+;(function () {
+  const root = document.documentElement
+  if (!root.hasAttribute('data-skin') || document.getElementById('skinCss') || document.readyState !== 'loading') return
+  let id = root.getAttribute('data-server-skin') || root.getAttribute('data-skin') || 'modern'
+  // skin-uri redenumite (nov 2026): alegerea salvata cu numele vechi se muta pe cel nou
+  const RENAMED = { neon: 'classic', clean: 'modern' }
+  try {
+    let saved = localStorage.getItem('ui_skin')
+    if (saved && RENAMED[saved]) { saved = RENAMED[saved]; localStorage.setItem('ui_skin', saved) }
+    if (saved && /^[a-z0-9_-]+$/.test(saved)) id = saved
+  } catch (e) {}
+  root.setAttribute('data-skin', id)
+  // daca skin-ul ales local nu mai exista pe server (404), revine la modern. Eroarea poate veni si
+  // dintr-un @import esuat (ex. Google Fonts fara internet) -> se verifica intai ca fisierul lipseste.
+  document.write('<link rel="stylesheet" id="skinCss" href="/css/skins/' + id + '.css?v=20261124-modern"' +
+    ' onerror="skinCssMissing(this)">')
+})()
+
+function skinCssMissing(link) {
+  link.onerror = null
+  fetch(link.href, { method: 'HEAD' }).then(r => {
+    if (r.ok) return
+    link.href = '/css/skins/modern.css'
+    document.documentElement.setAttribute('data-skin', 'modern')
+  }).catch(() => {})
+}
+
+let _skinList = null
+function loadSkinList() {
+  if (_skinList) return Promise.resolve(_skinList)
+  return fetch('/skins.json').then(r => r.json()).then(l => (_skinList = l)).catch(() => [{ id: 'modern', name: 'Modern' }])
+}
+
 // ===== SELECTOR TEMA IN UI (per-client, salvat local) =====
 function toggleThemePicker(ev) {
   if (ev) ev.stopPropagation()
@@ -116,7 +190,43 @@ function toggleThemePicker(ev) {
   pop.id = 'themePickerPopup'
   pop.style.cssText = 'position:absolute;top:48px;right:16px;background:var(--bg2,#0d1620);border:1px solid var(--accent);border-radius:8px;padding:8px;z-index:9999;box-shadow:0 8px 28px rgba(0,0,0,0.5);min-width:180px;'
 
-  const current = (() => { try { return localStorage.getItem('ui_theme') || 'cyan' } catch(e){ return 'cyan' } })()
+  // culoarea afisata: alegerea locala, altfel cea a serverului (Setup), altfel cyan
+  const localTheme = (() => { try { return localStorage.getItem('ui_theme') } catch (e) { return null } })()
+  const current = (localTheme && THEMES[localTheme]) ? localTheme : (window._serverDefaultTheme || 'cyan')
+
+  // Skin (apare doar cand serverul are mai multe skin-uri)
+  const skinBox = document.createElement('div')
+  pop.appendChild(skinBox)
+  loadSkinList().then(list => {
+    if (!list || list.length < 2) return
+    const head = document.createElement('div')
+    head.className = 'theme-pop-head'
+    head.textContent = 'Skin'
+    skinBox.appendChild(head)
+    const localSkin = (() => { try { return localStorage.getItem('ui_skin') } catch (e) { return null } })()
+    list.forEach(sk => {
+      const row = document.createElement('div')
+      const on = sk.id === currentSkin()
+      row.className = 'theme-pop-row' + (on ? ' on' : '')
+      row.textContent = sk.name + (!localSkin && on ? '  (server)' : '')
+      row.onclick = () => { applySkin(sk.id, true); document.getElementById('themePickerPopup')?.remove() }
+      skinBox.appendChild(row)
+    })
+    if (localSkin) {
+      const r = document.createElement('div')
+      r.className = 'theme-pop-row theme-pop-reset'
+      r.textContent = 'Use server skin'
+      r.onclick = () => { resetSkin(); document.getElementById('themePickerPopup')?.remove() }
+      skinBox.appendChild(r)
+    }
+    const sep = document.createElement('div')
+    sep.className = 'theme-pop-sep'
+    skinBox.appendChild(sep)
+    const head2 = document.createElement('div')
+    head2.className = 'theme-pop-head'
+    head2.textContent = 'Color'
+    skinBox.appendChild(head2)
+  })
 
   Object.entries(THEMES).forEach(([id, t]) => {
     const row = document.createElement('div')
@@ -127,7 +237,7 @@ function toggleThemePicker(ev) {
     const dot = document.createElement('span')
     dot.style.cssText = `width:14px;height:14px;border-radius:50%;flex-shrink:0;background:${t.vars['--accent']};box-shadow:0 0 6px ${t.vars['--accent']};`
     const label = document.createElement('span')
-    label.textContent = t.name
+    label.textContent = t.name + (!localTheme && id === current ? '  (server)' : '')
     label.style.cssText = 'font-size:12px;color:var(--text,#c9d1d9);'
     row.appendChild(dot); row.appendChild(label)
     row.onclick = () => { applyTheme(id); document.getElementById('themePickerPopup')?.remove() }
@@ -137,7 +247,7 @@ function toggleThemePicker(ev) {
   // optiune: revino la tema implicita (sterge alegerea locala)
   const sep = document.createElement('div')
   sep.style.cssText = 'border-top:1px solid var(--border);margin:6px 0;'
-  pop.appendChild(sep)
+  if (localTheme) pop.appendChild(sep)
   const resetRow = document.createElement('div')
   resetRow.style.cssText = 'padding:7px 10px;border-radius:5px;cursor:pointer;font-size:11px;color:var(--muted);text-align:center;'
   resetRow.textContent = 'Use server default'
@@ -149,7 +259,7 @@ function toggleThemePicker(ev) {
     applyThemeVarsOnly(window._serverDefaultTheme || 'cyan')
     document.getElementById('themePickerPopup')?.remove()
   }
-  pop.appendChild(resetRow)
+  if (localTheme) pop.appendChild(resetRow)    // doar cand exista o alegere locala
 
   document.body.appendChild(pop)
   // inchidere la click in afara
@@ -163,4 +273,4 @@ function toggleThemePicker(ev) {
   }, 0)
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { THEMES, applyTheme }
+if (typeof module !== 'undefined' && module.exports) module.exports = { THEMES, applyTheme, applySkin }

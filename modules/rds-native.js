@@ -116,6 +116,7 @@ function renderBuffer(chars, isRt, isPs, isUtf8Only = false) {
 }
 
 // ── Decodorul propriu-zis ─────────────────────────────────────────────────────
+const AF_PENDING_TTL_MS = 120000   // a doua receptie a unei perechi AF trebuie sa vina in 2 min
 const RT_PLUS_STALE_MS = 60000   // tag RT+ neretransmis atata timp = scos din lista
 
 class RdsDecoder {
@@ -208,10 +209,16 @@ class RdsDecoder {
     if (isNaN(g1) || isNaN(g2)) return
 
     // ── PI cu confirmare (portat) ──
+    // Doar blocuri A curate (max 1-2 biti corectati) conteaza. Dupa tune (currentPi
+    // null) cerem 2 grupuri la rand cu acelasi PI, nu unul: pe o frecventa fara post,
+    // langa unul puternic (ex. 102.1 langa WFAN 101.9) mai trece cate un grup al
+    // vecinului si aparea PI-ul/logo-ul lui.
     const piHex = g1.toString(16).toUpperCase().padStart(4, '0')
-    if (piHex === this.piCandidate) this.piCounter++
-    else { this.piCandidate = piHex; this.piCounter = 1 }
-    if (this.piCounter >= 4 || (this.currentPi === null && this.piCounter >= 1)) {
+    if (this._ok(0)) {
+      if (piHex === this.piCandidate) this.piCounter++
+      else { this.piCandidate = piHex; this.piCounter = 1 }
+    }
+    if (this._ok(0) && (this.piCounter >= 4 || (this.currentPi === null && this.piCounter >= 2))) {
       if (this.piCandidate !== this.currentPi) {
         this.currentPi = this.piCandidate
         // PI nou = statie noua: curatam tot ce e dependent de statie
@@ -231,11 +238,16 @@ class RdsDecoder {
       }
     }
 
+    // Restul grupului doar daca e al postului confirmat (alt PI = vecin / zgomot)
+    if (this.currentPi === null || piHex !== this.currentPi) return
+
     const groupTypeVal = (g2 >> 11) & 0x1F
     const tp  = (g2 >> 10) & 0x01
     const pty = (g2 >> 5) & 0x1F
-    if (tp  !== this.lastTp)  { this.lastTp  = tp;  this.emit('tp',  tp) }
-    if (pty !== this.lastPty) { this.lastPty = pty; this.emit('pty', pty) }
+    if (this._ok(1)) {
+      if (tp  !== this.lastTp)  { this.lastTp  = tp;  this.emit('tp',  tp) }
+      if (pty !== this.lastPty) { this.lastPty = pty; this.emit('pty', pty) }
+    }
 
     if (groupTypeVal === 0 || groupTypeVal === 1) this._group0(g2, g3, g4, groupTypeVal === 0)
     else if (groupTypeVal === 2 && !isNaN(g3)) this._group1A(g2, g3, g4)            // 1A
@@ -298,7 +310,9 @@ class RdsDecoder {
       }
     }
 
-    if (isGroupA && !isNaN(g3) && this._ok(1) && this._ok(2)) this._afMethodA(g3)
+    // AF: blocul C (frecventele) doar fara nicio eroare — un bloc corectat gresit
+    // da frecvente false (ex. 104.8 la WWPR, care emite de fapt E0CD = "0 AF")
+    if (isGroupA && !isNaN(g3) && this._ok(1) && this._err && this._err[2] === 0) this._afMethodA(g3)
   }
 
   // PS din 8 caractere; mask null = toate pozitiile prezente. Pozitiile lipsa ->
@@ -329,17 +343,33 @@ class RdsDecoder {
 
   // ── AF metoda A (portat, simplificat la lista de frecvente FM) ────────────
   _afMethodA(g3) {
+    // E0CD = "0 frecvente alternative" (224 + filler 205): postul nu are AF.
+    // Daca a mai ramas ceva din erori, golim lista.
+    if (g3 === 0xE0CD) {
+      if (this.afG3s.size && [...this.afG3s].some(v => v !== 0xE0CD)) {
+        this.afG3s.clear(); this.lastAfKey = ''; this.emit('af', [])
+      }
+      this.afG3s.add(g3)
+      return
+    }
     if (this.afG3s.has(g3)) return
-    // o pereche AF e acceptata abia cand a fost receptionata identic de 2 ori
-    // (lista AF se repeta ciclic; o pereche aparuta o singura data e eroare de receptie)
+    // o pereche AF e acceptata abia cand a fost receptionata identic de 2 ori in
+    // AF_PENDING_TTL_MS (lista AF se repeta ciclic in cateva secunde; o pereche
+    // aparuta o data, sau de 2 ori la ore distanta, e eroare de receptie)
     if (!this.afPending) this.afPending = new Map()
-    const seen = (this.afPending.get(g3) || 0) + 1
-    if (seen < 2) {
-      if (this.afPending.size > 300) this.afPending.clear()
-      this.afPending.set(g3, seen)
+    const now = Date.now()
+    const prev = this.afPending.get(g3)
+    if (!prev || now - prev > AF_PENDING_TTL_MS) {
+      if (this.afPending.size > 300) {
+        for (const [k, t] of this.afPending) if (now - t > AF_PENDING_TTL_MS) this.afPending.delete(k)
+        if (this.afPending.size > 300) this.afPending.clear()
+      }
+      this.afPending.set(g3, now)
       return
     }
     this.afPending.delete(g3)
+    // postul a anuntat "0 AF" -> nu adaugam nimic
+    if (this.afG3s.has(0xE0CD)) return
     this.afG3s.add(g3)
     const decodeAf = c => (c >= 1 && c <= 204) ? (87.5 + c * 0.1).toFixed(1) : null
     const isHeader = v => v >= 224 && v <= 249

@@ -5,6 +5,7 @@ const path = require('path')
 const { DOMParser } = require('@xmldom/xmldom')
 
 const { state } = require('./state')
+const { info } = require('./logger')
 
 const EPG_DIR = path.resolve('./data/epg')
 
@@ -82,7 +83,7 @@ function registerEpg(app) {
             // EID-ul e inclus in parts[1], ex: de010ec sau e010ec
             return parts[0] === today && parts[1] && parts[1].includes(eid)
         })
-		console.log('[EPG] eid:', eid, 'today:', today, 'matched:', matched.length, 'total:', files.length)
+        info(`EPG: mux ${eid.toUpperCase()}, day ${today} — ${matched.length} programme files (of ${files.length} saved)`)
 
         const services = {}
 
@@ -149,4 +150,19 @@ function registerEpg(app) {
     })
 }
 
-module.exports = { registerEpg }
+// Exista program EPG (XML) pentru ensemble-ul dat, de azi sau din zilele urmatoare?
+// Butonul EPG din pagina apare doar atunci (un mux poate avea serviciu de date doar cu logo-uri).
+function hasEpgData(ensemble) {
+    const eid = String(ensemble || '').toLowerCase().replace(/[^a-f0-9]/g, '')
+    if (!eid || !fs.existsSync(EPG_DIR)) return false
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    try {
+        return fs.readdirSync(EPG_DIR).some(f => {
+            if (!f.endsWith('_PI.xml')) return false
+            const parts = f.split('_')
+            return parts[0] >= today && parts[1] && parts[1].includes(eid)
+        })
+    } catch (e) { return false }
+}
+
+module.exports = { registerEpg, hasEpgData }

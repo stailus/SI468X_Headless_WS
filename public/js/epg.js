@@ -20,7 +20,7 @@ let epgGrabbing = false;
 // ── Inject CSS ────────────────────────────────────────────────────────────────
 const css = `
 #epgBtn {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:10px;
   font-weight:700;
   letter-spacing:2px;
@@ -70,7 +70,7 @@ const css = `
   flex-shrink:0;
 }
 #epgModalTitle {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:11px;
   font-weight:700;
   letter-spacing:3px;
@@ -78,7 +78,7 @@ const css = `
   flex:1;
 }
 #epgEnsembleName {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:10px;
   color:rgba(255,255,255,.45);
   letter-spacing:1px;
@@ -89,7 +89,7 @@ const css = `
   gap:6px;
 }
 .epg-date-btn {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:9px;
   font-weight:700;
   letter-spacing:1px;
@@ -104,7 +104,7 @@ const css = `
 .epg-date-btn:hover { border-color:var(--accent,#00d2ff); color:var(--accent,#00d2ff); }
 .epg-date-btn.active { background:var(--accent,#00d2ff); color:#000; border-color:var(--accent,#00d2ff); }
 #epgCloseBtn {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:16px;
   background:transparent;
   border:none;
@@ -136,7 +136,7 @@ const css = `
   position:absolute;
   top:0;
   left:3px;
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:8px;
   font-weight:700;
   color:rgba(255,80,80,.9);
@@ -163,7 +163,7 @@ const css = `
 .epg-hour-tick {
   position:absolute;
   top:0;
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:9px;
   font-weight:700;
   letter-spacing:1px;
@@ -204,7 +204,7 @@ const css = `
 }
 .epg-row:hover .epg-service-label { background:#111820; }
 .epg-service-label-name {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:9px;
   font-weight:700;
   letter-spacing:1px;
@@ -214,7 +214,7 @@ const css = `
   text-overflow:ellipsis;
 }
 .epg-service-label-sid {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:7px;
   color:rgba(0,210,255,.4);
   letter-spacing:1px;
@@ -251,7 +251,7 @@ const css = `
   border-color:var(--accent,#00d2ff);
 }
 .epg-program-name {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:8px;
   font-weight:700;
   letter-spacing:.5px;
@@ -261,7 +261,7 @@ const css = `
   text-overflow:ellipsis;
 }
 .epg-program-time {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:7px;
   color:rgba(0,210,255,.6);
   white-space:nowrap;
@@ -297,14 +297,14 @@ const css = `
   box-shadow:0 4px 20px rgba(0,0,0,.6);
 }
 #epgTooltip .tt-name {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:10px;
   font-weight:700;
   color:var(--accent,#00d2ff);
   margin-bottom:4px;
 }
 #epgTooltip .tt-time {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:9px;
   color:rgba(255,255,255,.5);
   margin-bottom:6px;
@@ -316,7 +316,7 @@ const css = `
   white-space:pre-wrap;
 }
 #epgGrabBtn {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:9px;
   font-weight:700;
   letter-spacing:1px;
@@ -331,7 +331,7 @@ const css = `
 #epgGrabBtn:hover { border-color:#ff7800; color:#ff7800; }
 #epgGrabBtn.active { background:#ff7800; color:#000; border-color:#ff7800; }
 #epgGrabStatus {
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:8px;
   letter-spacing:1px;
   color:rgba(255,120,0,.6);
@@ -343,7 +343,7 @@ const css = `
   align-items:center;
   justify-content:center;
   height:200px;
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:11px;
   letter-spacing:3px;
   color:rgba(0,210,255,.4);
@@ -353,7 +353,7 @@ const css = `
   align-items:center;
   justify-content:center;
   height:200px;
-  font-family:'Orbitron',monospace;
+  font-family:var(--font-display);
   font-size:10px;
   letter-spacing:2px;
   color:rgba(255,255,255,.2);
@@ -395,7 +395,6 @@ function buildModal() {
           <div id="epgEnsembleName">-</div>
           <div id="epgDateNav"></div>
           <span id="epgGrabStatus"></span>
-          <button id="epgGrabBtn" onclick="EPG.toggleGrab()">GRAB EPG</button>
           <button id="epgCloseBtn" onclick="EPG.close()">&#x2715;</button>
         </div>
         <div id="epgBody">
@@ -562,9 +561,9 @@ function render(data) {
 
             const dur = Math.round((pe - ps) / 60000);
             prog.innerHTML = `
-              <div class="epg-program-name">${p.name}</div>
+              <div class="epg-program-name">${_epgEsc(p.name || '')}</div>
               ${width > 80 ? `<div class="epg-program-time">${fmtTime(p.startTime)} · ${dur}min</div>` : ''}
-              ${width > 160 && p.shortDesc ? `<div class="epg-program-desc">${p.shortDesc}</div>` : ''}
+              ${width > 160 && p.shortDesc ? `<div class="epg-program-desc">${_epgEsc(p.shortDesc)}</div>` : ''}
             `;
 
             // Tooltip
@@ -597,6 +596,9 @@ function render(data) {
 }
 
 // ── Tooltip ───────────────────────────────────────────────────────────────────
+// numele / descrierile din EPG vin din semnal -> escapate (XSS)
+function _epgEsc(v) { return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) }
+
 function showTooltip(e, p) {
     const tt = document.getElementById('epgTooltip');
     tt.querySelector('.tt-name').textContent = p.longName || p.name;
@@ -707,19 +709,18 @@ window.EPG = {
         if (msg.status === 'grabbing') epgGrabbing = true
         else if (msg.status === 'processing' || msg.status === 'idle' || msg.status === 'done' || msg.status === 'error') epgGrabbing = false
 
+        // butonul GRAB EPG a fost scos (descarcarea e automata); statusul ramane pentru feedback
         const btn = document.getElementById('epgGrabBtn')
         const status = document.getElementById('epgGrabStatus')
-        if (!btn) return
+        if (!status) return
         if (msg.status === 'grabbing') {
             epgGrabbing = true
-            btn.classList.add('active')
-            btn.textContent = 'STOP GRAB'
+            if (btn) { btn.classList.add('active'); btn.textContent = 'STOP GRAB' }
             status.textContent = `● REC ${msg.serviceName || ''}`
             status.classList.add('visible')
         } else if (msg.status === 'processing') {
             epgGrabbing = false
-            btn.classList.remove('active')
-            btn.textContent = 'GRAB EPG'
+            if (btn) { btn.classList.remove('active'); btn.textContent = 'GRAB EPG' }
             status.textContent = '⏳ Processing...'
             status.classList.add('visible')
         } else if (msg.status === 'done') {
@@ -728,12 +729,11 @@ window.EPG = {
             setTimeout(() => status.classList.remove('visible'), 5000)
         } else if (msg.status === 'idle') {
             epgGrabbing = false
-            btn.classList.remove('active')
-            btn.textContent = 'GRAB EPG'
+            if (btn) { btn.classList.remove('active'); btn.textContent = 'GRAB EPG' }
             status.classList.remove('visible')
         } else if (msg.status === 'error') {
             epgGrabbing = false
-            btn.classList.remove('active')
+            if (btn) btn.classList.remove('active')
             status.textContent = msg.msg || 'ERROR'
             status.classList.add('visible')
             setTimeout(() => status.classList.remove('visible'), 4000)

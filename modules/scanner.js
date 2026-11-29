@@ -28,6 +28,74 @@ function waitForLock(maxMs) {
   })
 }
 
+// Un canal: TUNE, asteapta lock + lista, intoarce rezultatul (folosit de scanul
+// normal si de scanarea continua). firstWaitMs = asteptarea lock-ului (primul canal mai mult).
+async function scanChannel(ch, firstWaitMs = 1800) {
+  // Goleste starea ÎNAINTE de tune (lista/lock/ensemble de pe canalul anterior)
+  state.servicesList = []
+  state.ensembleName = null
+  state.ensemble     = null
+  state.signal       = {}
+
+  serialPort.write(`TUNE=${ch}\n`)
+
+  // CRITICAL: dupa TUNE, chip-ul are nevoie de timp sa abandoneze lock-ul vechi.
+  // Daca incepem waitForLock imediat, putem citi LOCK=1 REZIDUAL de pe canalul
+  // anterior (mai ales primul canal de scan, daca veneam tunati manual pe un mux
+  // cu semnal) — si atunci lista veche se lipeste pe canalul nou.
+  // Asteptam un settling fix + re-golim starea ca sa fim siguri ca orice $L/lock
+  // sosit in tranzitie e descartat.
+  await sleepMs(400)
+  state.servicesList = []
+  state.ensembleName = null
+  state.ensemble     = null
+  state.signal       = {}
+
+  const locked = await waitForLock(firstWaitMs)
+  if (locked) await sleepMs(1500)
+
+  // Daca avem lock dar lista/ensemble inca nu au venit, mai asteapta scurt
+  // (pot intarzia pe muxuri mari). O singura re-verificare, max 1s.
+  if (locked && (!state.servicesList || state.servicesList.length === 0) && !state.ensembleName) {
+    for (let w = 0; w < 10; w++) {
+      await sleepMs(100)
+      if ((state.servicesList && state.servicesList.length > 0) || state.ensembleName) break
+    }
+  }
+
+  const sig  = parseFloat(state.signal?.SIGNAL) || 0
+  const rawLock = state.signal?.LOCK === '1'
+
+  // Considera serviciile valide DOAR daca avem lock REAL si lista chiar s-a populat
+  // pe acest canal (dupa golirea de mai sus). Fara asta, un lock fals-pozitiv pe
+  // un canal adiacent ar prelua lista ramasa.
+  const hasOwnList = rawLock && Array.isArray(state.servicesList) && state.servicesList.length > 0
+
+  // PHANTOM BLOCK FIX: langa o statie puternica, chip-ul poate raporta LOCK=1
+  // tranzitoriu doar din spillover RSSI, fara mux real. Un mux DAB autentic are
+  // ensemble + servicii. Deci consideram lock VALID doar daca avem si ensemble
+  // (sau servicii). Altfel e fantoma (7A/7C cu "semnal plin" dar fara continut).
+  const hasEnsemble = !!(state.ensembleName && state.ensembleName.trim())
+  const lock = rawLock && (hasEnsemble || hasOwnList)
+
+  return {
+    ch,
+    name:     DAB_CHANNELS[ch].name,
+    freq:     DAB_CHANNELS[ch].freq,
+    // RSSI-ul real se raporteaza MEREU (graficul arata nivelul RF pe fiecare canal).
+    // Doar lock-ul e validat, ca sa nu apara servicii-fantoma pe canale fara mux real.
+    signal:   sig,
+    lock,
+    cnr:      rawLock ? (parseInt(state.signal?.CNR) || 0) : null,
+    fic:      rawLock ? (parseInt(state.signal?.FIC) || 0) : null,
+    ensembleId: hasEnsemble ? (state.ensemble || null) : null,
+    ensemble: hasOwnList ? (state.ensembleName || null) : null,
+    services: hasOwnList ? state.servicesList
+      .filter(s => AUDIO_MODES.includes(s.type))
+      .map(s => ({ id: s.id, name: s.name, type: s.type, ...(s.sid ? { sid: s.sid } : {}) })) : []
+  }
+}
+
 async function startScan(ws) {
   if (scanning) {
     if (ws) ws.send(JSON.stringify({ type: 'scanError', data: 'Scan already in progress' }))
@@ -52,68 +120,7 @@ async function startScan(ws) {
 
   for (let ch = 0; ch <= 37; ch++) {
     if (!scanning) break
-
-    // Goleste starea ÎNAINTE de tune (lista/lock/ensemble de pe canalul anterior)
-    state.servicesList = []
-    state.ensembleName = null
-    state.ensemble     = null
-    state.signal       = {}
-
-    serialPort.write(`TUNE=${ch}\n`)
-
-    // CRITICAL: dupa TUNE, chip-ul are nevoie de timp sa abandoneze lock-ul vechi.
-    // Daca incepem waitForLock imediat, putem citi LOCK=1 REZIDUAL de pe canalul
-    // anterior (mai ales primul canal de scan, daca veneam tunati manual pe un mux
-    // cu semnal) — si atunci lista veche se lipeste pe canalul nou.
-    // Asteptam un settling fix + re-golim starea ca sa fim siguri ca orice $L/lock
-    // sosit in tranzitie e descartat.
-    await sleepMs(400)
-    state.servicesList = []
-    state.ensembleName = null
-    state.ensemble     = null
-    state.signal       = {}
-
-    const locked = await waitForLock(ch === 0 ? 2000 : 1800)
-    if (locked) await sleepMs(1500)
-
-    // Daca avem lock dar lista/ensemble inca nu au venit, mai asteapta scurt
-    // (pot intarzia pe muxuri mari). O singura re-verificare, max 1s.
-    if (locked && (!state.servicesList || state.servicesList.length === 0) && !state.ensembleName) {
-      for (let w = 0; w < 10; w++) {
-        await sleepMs(100)
-        if ((state.servicesList && state.servicesList.length > 0) || state.ensembleName) break
-      }
-    }
-
-    const sig  = parseFloat(state.signal?.SIGNAL) || 0
-    const rawLock = state.signal?.LOCK === '1'
-
-    // Considera serviciile valide DOAR daca avem lock REAL si lista chiar s-a populat
-    // pe acest canal (dupa golirea de mai sus). Fara asta, un lock fals-pozitiv pe
-    // un canal adiacent ar prelua lista ramasa.
-    const hasOwnList = rawLock && Array.isArray(state.servicesList) && state.servicesList.length > 0
-
-    // PHANTOM BLOCK FIX: langa o statie puternica, chip-ul poate raporta LOCK=1
-    // tranzitoriu doar din spillover RSSI, fara mux real. Un mux DAB autentic are
-    // ensemble + servicii. Deci consideram lock VALID doar daca avem si ensemble
-    // (sau servicii). Altfel e fantoma (7A/7C cu "semnal plin" dar fara continut).
-    const hasEnsemble = !!(state.ensembleName && state.ensembleName.trim())
-    const lock = rawLock && (hasEnsemble || hasOwnList)
-
-    const result = {
-      ch,
-      name:     DAB_CHANNELS[ch].name,
-      freq:     DAB_CHANNELS[ch].freq,
-      // RSSI-ul real se raporteaza MEREU (graficul arata nivelul RF pe fiecare canal).
-      // Doar lock-ul e validat, ca sa nu apara servicii-fantoma pe canale fara mux real.
-      signal:   sig,
-      lock,
-      ensembleId: hasEnsemble ? (state.ensemble || null) : null,
-      ensemble: hasOwnList ? (state.ensembleName || null) : null,
-      services: hasOwnList ? state.servicesList
-        .filter(s => AUDIO_MODES.includes(s.type))
-        .map(s => ({ id: s.id, name: s.name, type: s.type })) : []
-    }
+    const result = await scanChannel(ch, ch === 0 ? 2000 : 1800)
     results.push(result)
     broadcast({ type: 'scanProgress', ch, total: 37, result })
   }
@@ -147,4 +154,8 @@ async function startScan(ws) {
   saveScanResults()
 }
 
-module.exports = { startScan, stopScan, setSerialPort }
+// Scanarea continua (modules/dabwatch.js) foloseste acelasi canal si acelasi blocaj
+function isScanning() { return scanning }
+function setScanning(v) { scanning = !!v; state.scanning = !!v }
+
+module.exports = { startScan, stopScan, setSerialPort, scanChannel, isScanning, setScanning }

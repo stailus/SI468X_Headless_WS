@@ -33,7 +33,7 @@ function drawScanChart(results) {
     scanCtx.fillStyle = grad
     scanCtx.fillRect(x, y, barW, h)
     scanCtx.fillStyle = (r.lock && sig > 3) ? color : '#ffffff'
-    scanCtx.font = '12px Share Tech Mono'
+    scanCtx.font = '12px ' + skinFont('--font-mono', 'Share Tech Mono')
     scanCtx.textAlign = 'center'
     if (r.name) scanCtx.fillText(r.name, x + barW / 2, y - 2)
   }
@@ -56,10 +56,10 @@ function setFmBandscanBusy(busy) {
     // in timpul EPG grab butonul ramane blocat cu textul corect
     if (epgGrabbing) { btn.disabled = true; btn.textContent = 'EPG Grab in progress...'; return }
     btn.disabled = busy
-    btn.textContent = busy ? 'Scanning…' : 'Scan'
+    btn.textContent = busy ? t('scanning') : t('scan')
   }
   const st = document.getElementById('fmBandscanStatus')
-  if (st && busy) st.textContent = 'Scanning band…'
+  if (st && busy) st.textContent = t('scanning_band')
 }
 
 function drawFmSpectrum() {
@@ -70,7 +70,7 @@ function drawFmSpectrum() {
   const dpr = window.devicePixelRatio || 1
   const cssW = canvas.clientWidth || canvas.parentElement.clientWidth || 0
   if (cssW < 50) return // panou ascuns (mod DAB) — se redeseneaza la setMode('fm')
-  const cssH = 80
+  const cssH = canvas.clientHeight || 80   // inaltimea vine din CSS (skin-ul o poate schimba)
   canvas.width = Math.round(cssW * dpr)
   canvas.height = Math.round(cssH * dpr)
   const ctx = canvas.getContext('2d')
@@ -83,22 +83,36 @@ function drawFmSpectrum() {
     for (let i = 1; i < d.rssi.length - 1; i++) {
       if (d.rssi[i] >= 22 && d.rssi[i] >= d.rssi[i - 1] && d.rssi[i] > d.rssi[i + 1]) peaks++
     }
-    st.textContent = `${peaks} found`
+    st.textContent = t('found_n').replace('{n}', peaks)
   }
 
   const css = getComputedStyle(document.documentElement)
   const accent = (css.getPropertyValue('--accent') || '#00d2ff').trim()
   const muted  = (css.getPropertyValue('--muted')  || '#8aa1b5').trim()
 
+  // stilul spectrului il alege skin-ul: --spectrum-style: line (implicit) | bars
+  if ((css.getPropertyValue('--spectrum-style') || '').trim() === 'bars') {
+    drawFmSpectrumBars(ctx, d, cssW, cssH, css, accent, muted)
+    return
+  }
+
   ctx.clearRect(0, 0, cssW, cssH)
 
   const n = d.rssi.length
-  const maxR = 60 // scala fixa 0-60 dBuV, comparabila intre scanuri
+  // scala: fixa 0-60 dBuV (comparabila intre scanuri) sau, daca skin-ul cere
+  // (--spectrum-autoscale: 1), de la podeaua de zgomot la cel mai puternic semnal
+  let lo = 0, hi = 60, topPad = 0
+  if ((css.getPropertyValue('--spectrum-autoscale') || '').trim() === '1') {
+    topPad = 12   // varful cel mai inalt nu intra peste marcajele HD
+    const sorted = d.rssi.slice().sort((a, b) => a - b)
+    lo = Math.max(0, (sorted[Math.floor(n * 0.3)] || 0) - 3)   // podeaua de zgomot ~ percentila 30, putin sub
+    hi = Math.max(sorted[n - 1] || 0, lo + 15)                  // minim 15 dB de plaja
+  }
   const padB = 12 // loc pentru etichete frecventa
   const plotH = cssH - padB
 
   const xAt = i => (i / (n - 1)) * cssW
-  const yAt = r => plotH - (Math.max(0, Math.min(maxR, r)) / maxR) * (plotH - 2)
+  const yAt = r => plotH - ((Math.max(lo, Math.min(hi, r)) - lo) / (hi - lo)) * (plotH - 2 - topPad)
 
   // gradient vertical aliniat cu scala RSSI: slab=rosu, mediu=galben, puternic=verde
   const grad = ctx.createLinearGradient(0, plotH, 0, 0)
@@ -130,7 +144,7 @@ function drawFmSpectrum() {
 
   // etichete frecventa la fiecare 4 MHz
   ctx.fillStyle = muted
-  ctx.font = '8px Orbitron, monospace'
+  ctx.font = '8px ' + skinFont('--font-display', 'Orbitron, monospace')
   ctx.textAlign = 'center'
   for (let f = Math.ceil(d.start / 4000) * 4000; f <= d.stop; f += 4000) {
     const i = (f - d.start) / d.step
@@ -147,6 +161,128 @@ function drawFmSpectrum() {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, plotH); ctx.stroke()
     ctx.setLineDash([])
   }
+
+  // marcaje HD Radio: frecventele pe care s-a prins HD digital (server: data/hd-stations.json)
+  const hdList = (typeof fmHdStations === 'object' && fmHdStations) ? fmHdStations : {}
+  const hdCol = themeColor('--accent', accent)
+  ctx.font = 'bold 7px ' + skinFont('--font-display', 'Orbitron, monospace')
+  ctx.textAlign = 'center'
+  for (const k of Object.keys(hdList)) {
+    const f = +k
+    if (!(f >= d.start && f <= d.stop)) continue
+    const i = Math.round((f - d.start) / d.step)
+    const x = xAt(i)
+    // eticheta fixa, sus de tot (nu urmareste varful)
+    const y = 8
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'
+    ctx.fillRect(x - 7, y - 7, 14, 8)
+    ctx.fillStyle = hdCol
+    ctx.fillText('HD', x, y)
+  }
+}
+
+// Spectru cu bare (stil FM-DX): o bara la fiecare pas, 3 nuante ale accentului dupa nivel,
+// frecventa scrisa pe cele mai puternice varfuri, linie la frecventa curenta.
+// --spectrum-autoscale: 1 -> scala de la podeaua de zgomot la cel mai puternic semnal.
+function drawFmSpectrumBars(ctx, d, cssW, cssH, css, accent, muted) {
+  const n = d.rssi.length
+  const auto = (css.getPropertyValue('--spectrum-autoscale') || '').trim() === '1'
+  const fMono = skinFont('--font-mono', 'monospace')
+  const marker = (css.getPropertyValue('--spectrum-marker') || '').trim() || '#ff5776'
+
+  // scala
+  let lo = 0, hi = 60
+  if (auto) {
+    const sorted = d.rssi.slice().sort((a, b) => a - b)
+    lo = sorted[Math.floor(n * 0.5)] || 0                 // podeaua de zgomot ~ mediana (banda aglomerata)
+    hi = Math.max(sorted[n - 1] || 0, lo + 15)            // minim 15 dB de plaja
+  }
+  const topPad = 30            // sus: randul HD + randul cu frecventele varfurilor
+  const padB = 13              // jos: gradatii
+  const plotH = cssH - padB - topPad
+  const barW = cssW / n
+  // curba usor exponentiala: "iarba" de zgomot ramane jos, varfurile ies in evidenta
+  const frac = r => Math.pow(Math.max(0, Math.min(1, (r - lo) / (hi - lo))), auto ? 1.4 : 1)
+
+  ctx.clearRect(0, 0, cssW, cssH)
+  const shade = (a, alpha) => {
+    // accent in format #rrggbb -> rgba cu transparenta
+    const m = /^#?([0-9a-f]{6})$/i.exec(a)
+    if (!m) return a
+    const v = parseInt(m[1], 16)
+    return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${alpha})`
+  }
+  const light = (a) => {                                  // accent amestecat cu alb
+    const m = /^#?([0-9a-f]{6})$/i.exec(a); if (!m) return a
+    const v = parseInt(m[1], 16), mix = c => Math.round(c + (255 - c) * 0.55)
+    return `rgb(${mix(v >> 16)},${mix((v >> 8) & 255)},${mix(v & 255)})`
+  }
+  const cDark = shade(accent, 0.35), cMid = accent, cLight = light(accent)
+
+  for (let i = 0; i < n; i++) {
+    const f = frac(d.rssi[i])
+    const h = Math.max(2, f * plotH)
+    const x = i * barW, y = topPad + plotH - h
+    const col = f < 0.3 ? cDark : f < 0.6 ? cMid : cLight
+    const g = ctx.createLinearGradient(0, y, 0, topPad + plotH)
+    g.addColorStop(0, col)
+    g.addColorStop(1, shade(accent, 0.12))
+    ctx.fillStyle = g
+    ctx.fillRect(x, y, barW > 4 ? barW - 1 : barW + 0.5, h)   // bare lipite cand sunt inguste (fara "pieptene")
+  }
+
+  // gradatii jos, la fiecare 2 MHz
+  ctx.fillStyle = muted
+  ctx.font = '10px ' + fMono
+  ctx.textAlign = 'center'
+  for (let f = Math.ceil(d.start / 2000) * 2000; f <= d.stop; f += 2000) {
+    const x = (f - d.start) / d.step * barW + barW / 2
+    if (x < 10 || x > cssW - 10) continue      // nu taia gradatiile de la margini
+    ctx.fillText((f / 1000).toFixed(0), x, cssH - 2)
+  }
+
+  // frecventa pe cele mai puternice varfuri (max 10, distantate)
+  const peaks = []
+  const minLvl = lo + (hi - lo) * 0.3
+  for (let i = 1; i < n - 1; i++) {
+    const r = d.rssi[i]
+    if (r >= minLvl && r >= d.rssi[i - 1] && r > d.rssi[i + 1]) peaks.push({ i, r })
+  }
+  peaks.sort((a, b) => b.r - a.r)
+  const chosen = []
+  for (const p of peaks) {
+    if (chosen.length >= 10) break
+    if (chosen.every(c => Math.abs(c.i - p.i) * barW > 44)) chosen.push(p)
+  }
+  const hdList = (typeof fmHdStations === 'object' && fmHdStations) ? fmHdStations : {}
+  ctx.font = '11px ' + fMono
+  for (const p of chosen) {
+    const khz = d.start + p.i * d.step
+    const x = Math.min(Math.max(p.i * barW + barW / 2, 18), cssW - 18)   // eticheta intreaga si la margini
+    ctx.fillStyle = '#ffffffd9'
+    ctx.fillText((khz / 1000).toFixed(1), x, 24)
+  }
+
+  // marcaje HD Radio (randul de sus)
+  ctx.font = 'bold 8px ' + fMono
+  for (const k of Object.keys(hdList)) {
+    const f = +k
+    if (!(f >= d.start && f <= d.stop)) continue
+    const x = Math.round((f - d.start) / d.step) * barW + barW / 2
+    ctx.fillStyle = shade(accent, 0.18)
+    ctx.fillRect(x - 8, 1, 16, 10)
+    ctx.fillStyle = accent
+    ctx.fillText('HD', x, 9)
+  }
+
+  // frecventa curenta
+  if (fmFreqKHz >= d.start && fmFreqKHz <= d.stop) {
+    const x = (fmFreqKHz - d.start) / d.step * barW + barW / 2
+    ctx.strokeStyle = marker
+    ctx.lineWidth = 1.5
+    ctx.beginPath(); ctx.moveTo(x, topPad - 2); ctx.lineTo(x, topPad + plotH); ctx.stroke()
+  }
+
 }
 
 function fmSpectrumClick(ev) {
@@ -187,7 +323,9 @@ function fmSpectrumHover(ev) {
     const idx = Math.round((khz - d.start) / step)
     if (idx >= 0 && idx < d.rssi.length) level = d.rssi[idx]
   }
-  tip.textContent = level != null ? `${mhz} MHz · ${level} dBµV` : `${mhz} MHz`
+  const hd = (typeof fmHdStations === 'object' && fmHdStations) ? fmHdStations[String(khz)] : null
+  const hdTxt = hd ? ` · HD${hd.progs > 1 ? ' (' + hd.progs + ' prog)' : ''}${hd.name ? ' ' + hd.name : ''}` : ''
+  tip.textContent = (level != null ? `${mhz} MHz · ${level} dBµV` : `${mhz} MHz`) + hdTxt
   tip.style.left = ev.clientX + 'px'
   tip.style.top  = ev.clientY + 'px'
   tip.style.display = 'block'

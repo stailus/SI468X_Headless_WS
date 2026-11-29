@@ -14,6 +14,7 @@ try {
 
 const crypto = require('crypto')
 const { getClientSnapshot } = require('./clients')
+const security = require('./security')
 
 const CONFIG_PATH = path.join(__dirname, '../config.json')
 
@@ -50,11 +51,27 @@ function isValidSession(req) {
   return true
 }
 
+// Numele serverului din config (escapat) pentru titlul paginilor de setup / login
+function srvNameHtml() {
+  const n = String(readConfig().server?.name || '').trim() || 'Si468X Webserver'
+  return n.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
 function requireAuth(req, res, next) {
   const cfg = readConfig()
-  if (!cfg.auth?.password) return res.redirect('/setup/first-run')
-  if (!isValidSession(req)) return res.redirect('/setup/login')
+  if (!security.hasPassword(cfg)) return res.redirect('/setup/first-run')
+  if (!isValidSession(req)) {
+    // dupa login revenim pe pagina ceruta (ex. /setup/dabscan din perdeaua de pe pagina principala)
+    const back = req.method === 'GET' && req.originalUrl !== '/setup' ? safeNext(req.originalUrl) : ''
+    return res.redirect('/setup/login' + (back ? '?next=' + encodeURIComponent(back) : ''))
+  }
   next()
+}
+
+// Doar pagini din /setup (fara redirect catre alte site-uri)
+function safeNext(u) {
+  u = String(u || '')
+  return /^\/setup(\/[A-Za-z0-9_\-\/.]*)?(\?[^#]*)?$/.test(u) && !u.startsWith('/setup/login') && !u.includes('//') && !u.includes('..') ? u : ''
 }
 
 function readConfig() {
@@ -159,7 +176,8 @@ const setupHTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SI468X Webserver — Setup</title>
+  <title>__SRV_NAME__ — Setup</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/js/themes.js"></script>
@@ -244,11 +262,11 @@ const setupHTML = `<!DOCTYPE html>
     }
 
     header h1 {
-      font-family: 'Syne', sans-serif;
-      font-size: 28px;
-      font-weight: 800;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      font-size: 26px;
+      font-weight: 700;
       color: #fff;
-      letter-spacing: -0.5px;
+      letter-spacing: 0;
     }
 
     header h1 span { color: var(--accent); }
@@ -369,6 +387,16 @@ const setupHTML = `<!DOCTYPE html>
       transition: opacity 0.2s, transform 0.1s;
       width: 100%;
       margin-top: 8px;
+    }
+
+    .feature-sep {
+      margin: 18px 0 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 10px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
     }
 
     .btn:hover { opacity: 0.85; }
@@ -703,7 +731,7 @@ const setupHTML = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <header>
-    <h1>Si468X <span>Setup</span></h1>
+    <h1 id="setupH1">__SRV_NAME__ <span>Setup</span></h1>
     <p id="setupSubtitle">Configure serial port and audio device — saved to config.json</p>
   </header>
 
@@ -776,23 +804,15 @@ const setupHTML = `<!DOCTYPE html>
     <div class="card card-full">
       <div class="card-title">Features</div>
       <div class="features-grid">
+        <!-- stanga: general + comutator antena -->
         <div class="feature-stack">
-          <div class="toggle-wrap" style="margin-bottom:12px;">
+          <div class="toggle-wrap" style="margin-bottom:20px;">
             <label class="toggle">
               <input type="checkbox" id="ledsEnabled">
               <span class="toggle-slider"></span>
             </label>
             <span>LED indicators</span>
           </div>
-          <div class="toggle-wrap">
-            <label class="toggle">
-              <input type="checkbox" id="autoScanEnabled">
-              <span class="toggle-slider"></span>
-            </label>
-            <span>DAB Autoscan on Start</span>
-          </div>
-        </div>
-        <div class="feature-stack">
           <div class="toggle-wrap" style="margin-bottom:12px;">
             <label class="toggle">
               <input type="checkbox" id="antennaEnabled">
@@ -811,78 +831,155 @@ const setupHTML = `<!DOCTYPE html>
             </div>
           </div>
         </div>
+        <!-- mijloc: DAB (optiunile apar doar cu DAB activ; depanarea separata, jos) -->
         <div class="feature-stack">
-          <div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:12px; align-items:flex-start;">
-            <div class="toggle-wrap">
-              <label class="toggle">
-                <input type="checkbox" id="dabEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-              <span>DAB receiver</span>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:12px;">
-              <div class="toggle-wrap">
-                <label class="toggle">
-                  <input type="checkbox" id="fmEnabled">
-                  <span class="toggle-slider"></span>
-                </label>
-                <span>FM receiver</span>
-              </div>
-              <div id="hdWrap" style="display:none;">
-                <div class="toggle-wrap">
-                  <label class="toggle">
-                    <input type="checkbox" id="hdEnabled">
-                    <span class="toggle-slider"></span>
-                  </label>
-                  <span>HD Radio</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="ant-name-grid" style="margin-top:12px;">
-            <div>
-              <label>Seek RSSI thr</label>
-              <input type="number" id="fmSeekRssi" value="17" min="0" max="127">
-            </div>
-            <div>
-              <label>Seek SNR thr</label>
-              <input type="number" id="fmSeekSnr" value="3" min="0" max="127">
-            </div>
-          </div>
-          <label style="margin-top:10px;">RDS region</label>
-          <select id="rdsRegion">
-            <option value="rds">RDS (Europe / rest of world)</option>
-            <option value="rbds">RBDS (North America)</option>
-          </select>
-        </div>
-      </div>
-    </div>
-
-    <div class="card card-full">
-      <div class="card-title">Debug</div>
-      <div class="features-grid">
-        <div class="feature-stack">
-          <div class="toggle-wrap" style="margin-bottom:12px;">
-            <label class="toggle">
-              <input type="checkbox" id="motDebugEnabled">
-              <span class="toggle-slider"></span>
-            </label>
-            <span>MOT slideshow debug</span>
-          </div>
           <div class="toggle-wrap">
             <label class="toggle">
-              <input type="checkbox" id="hdDiagEnabled">
+              <input type="checkbox" id="dabEnabled">
               <span class="toggle-slider"></span>
             </label>
-            <span>HD Radio diagnostic (LOT/PSD in serial.log)</span>
+            <span>DAB receiver</span>
           </div>
-          <div style="margin-top:8px;">
-            <select id="hdDiagMode" style="max-width:100%;">
-              <option value="1">1 – complet</option>
-              <option value="2">2 – usor (doar $LOT)</option>
-              <option value="3">3 – complet, fara liste servicii</option>
-              <option value="4">4 – tacut, doar liste servicii</option>
+          <div id="dabSubWrap" style="margin-top:12px;">
+            <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="autoScanEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>DAB Autoscan on Start</span>
+            </div>
+            <div class="toggle-wrap" style="margin-top:12px;">
+              <label class="toggle">
+                <input type="checkbox" id="epgAutoEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Auto EPG download</span>
+            </div>
+            <div class="toggle-wrap" style="margin-top:12px;">
+              <label class="toggle">
+                <input type="checkbox" id="radiodnsEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Logos from internet (RadioDNS), only for stations without SPI logo</span>
+            </div>
+            <div class="toggle-wrap" style="margin-top:12px;" title="Si468x DAB_ACF_ENABLE (0xB500) bit 0. When the sub-channel error rate rises, the audio is faded down instead of playing with errors. Applying it restarts DAB reception for a moment (not during a scan or EPG download).">
+              <label class="toggle">
+                <input type="checkbox" id="dabSoftMute">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Soft mute on weak signal</span>
+            </div>
+            <div class="toggle-wrap" style="margin-top:12px;" title="Si468x DAB_ACF_ENABLE (0xB500) bit 1. When the sub-channel error rate rises, a low background hiss is added instead of abrupt gaps. Applying it restarts DAB reception for a moment (not during a scan or EPG download).">
+              <label class="toggle">
+                <input type="checkbox" id="dabComfortNoise">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Comfort noise on weak signal</span>
+            </div>
+            <a class="btn" href="/setup/dabscan" style="display:flex; align-items:center; justify-content:center; box-sizing:border-box; margin-top:14px; text-decoration:none;" title="Opens the DAB continuous scan page: scans a range of channels again and again, shows a waterfall of signal levels and a list of every ensemble seen (first/last time, how often, max signal and CNR), with CSV export. Can alternate antennas A/B on each sweep. Audio stops while it runs. Useful for finding weak or intermittent multiplexes and comparing antennas.">Band scan &rarr;</a>
+            <!-- optiuni de depanare, separate de cele obisnuite -->
+            <div class="feature-sep">Debug</div>
+            <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="motDebugEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>MOT slideshow debug</span>
+            </div>
+            <div class="toggle-wrap" style="margin-top:12px;">
+              <label class="toggle">
+                <input type="checkbox" id="epgRawEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Save raw EPG (data/epg/raw)</span>
+            </div>
+          </div>
+        </div>
+        <!-- dreapta: FM (+ HD Radio pe acelasi rand); setarile apar doar cu FM activ -->
+        <div class="feature-stack">
+          <div style="display:flex; gap:24px; flex-wrap:wrap; align-items:center;">
+            <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="fmEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>FM receiver</span>
+            </div>
+            <div id="hdWrap" style="display:none;">
+              <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="hdEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>HD Radio</span>
+            </div>
+            </div>
+          </div>
+          <div id="fmSubWrap" style="margin-top:12px;">
+            <div class="ant-name-grid">
+              <div>
+                <label>Seek RSSI thr</label>
+                <input type="number" id="fmSeekRssi" value="17" min="0" max="127">
+              </div>
+              <div>
+                <label>Seek SNR thr</label>
+                <input type="number" id="fmSeekSnr" value="3" min="0" max="127">
+              </div>
+            </div>
+            <label style="margin-top:10px;" title="Si468x AGC_RF_THRESHOLD. Lower = the AGC attenuates earlier (helps near strong transmitters). Higher = full gain for longer (helps weak stations). Applied immediately in FM mode.">FM AGC threshold: <span id="fmAgcThrVal">0 dB</span></label>
+            <style>
+              .setup-range { -webkit-appearance:none; appearance:none; width:100%; height:28px; padding:0; border:0; background:transparent; box-shadow:none; }
+              .setup-range::-webkit-slider-runnable-track { height:4px; background:var(--border); border-radius:2px; }
+              .setup-range::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; margin-top:-6px; border-radius:50%; background:var(--accent); }
+              .setup-range::-moz-range-track { height:4px; background:var(--border); border-radius:2px; }
+              .setup-range::-moz-range-thumb { width:16px; height:16px; border:0; border-radius:50%; background:var(--accent); }
+            </style>
+            <input type="range" class="setup-range" id="fmAgcThr" min="-12" max="12" step="1" value="0">
+            <label style="margin-top:10px;" title="Stereo blend (FM_BLEND_RSSI/SNR_LIMITS). Higher = switches to mono earlier on weak signals (less hiss). Lower = keeps stereo on weaker signals. Applied immediately in FM mode.">Stereo &rarr; mono: <span id="fmBlendVal">0 dB</span></label>
+            <input type="range" class="setup-range" id="fmBlend" min="-10" max="10" step="1" value="0">
+            <label style="margin-top:10px;" title="High cut (FM_HIGHCUT_RSSI/SNR_LIMITS). Higher = cuts treble earlier on weak signals (less hiss, duller sound). Lower = keeps full treble longer. Applied immediately in FM mode.">High cut: <span id="fmHighcutVal">0 dB</span></label>
+            <input type="range" class="setup-range" id="fmHighcut" min="-10" max="10" step="1" value="0">
+            <label style="margin-top:10px;">RDS region</label>
+            <select id="rdsRegion">
+              <option value="rds">RDS (Europe / rest of world)</option>
+              <option value="rbds">RBDS (North America)</option>
             </select>
+            <!-- doar cu HD Radio activ -->
+            <div id="hdSubWrap" style="display:none; flex-direction:column; gap:12px; margin-top:14px;">
+              <div>
+                <label title="HD_BLEND_DECISION_ANA_TO_DIG_THRESHOLD: digital Cd/No needed before switching from analog to HD. Lower = HD sooner on weak signals but may drop out more often. Higher = HD only when stable. Applied immediately in FM mode.">HD analog &rarr; digital: <span id="hdA2dVal">50 dB-Hz</span></label>
+                <input type="range" class="setup-range" id="hdA2d" min="44" max="64" step="1" value="50">
+              </div>
+              <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="hdMapEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>HD traffic &amp; weather maps</span>
+            </div>
+              <div id="hdMapRawWrap" style="display:none;">
+                <div class="toggle-wrap">
+                  <label class="toggle">
+                    <input type="checkbox" id="hdMapRaw">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <span title="data/hd-maps/raw">Save raw map files</span>
+                </div>
+              </div>
+              <div class="toggle-wrap">
+              <label class="toggle">
+                <input type="checkbox" id="hdDiagEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>HD Radio diagnostic (LOT/PSD in serial.log)</span>
+            </div>
+              <select id="hdDiagMode" style="max-width:100%;">
+                <option value="1">1 – complet</option>
+                <option value="2">2 – usor (doar $LOT)</option>
+                <option value="3">3 – complet, fara liste servicii</option>
+                <option value="4">4 – tacut, doar liste servicii</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -891,6 +988,10 @@ const setupHTML = `<!DOCTYPE html>
     <div class="card card-full">
       <div class="card-title">UI Theme</div>
       <label>Color theme</label>
+      <label>Skin</label>
+      <select id="uiSkin"></select>
+      <div class="current-val">Look of the main page (fonts, layout style). Each browser can still pick its own from the palette button.</div>
+      <label style="margin-top:12px;">Color theme</label>
       <select id="uiTheme" onchange="previewTheme()"></select>
       <div class="current-val">Theme applies immediately as preview; press Save Config to keep it.</div>
       <label style="margin-top:12px;">Language</label>
@@ -900,9 +1001,12 @@ const setupHTML = `<!DOCTYPE html>
 
     <div class="card card-full" id="dabMuxCard">
       <div class="card-title">Saved DAB Muxes</div>
-      <div class="current-val">Muxes stored from scanning. Delete removes a saved ensemble; a re-scan or tuning re-adds it.</div>
+      <div class="current-val">Muxes stored from scanning. Delete removes a saved ensemble; a re-scan or tuning re-adds it.<br>SPI = EPG / station logos downloaded automatically from the mux data service (once per 24 h). Re-download clears that record; on the current mux it starts right away, otherwise the next time you tune to it.</div>
       <div id="dabMuxList" style="margin-top:12px;">Loading…</div>
-      <button type="button" id="dabMuxClearAll" class="btn" style="margin-top:12px;background:transparent;border:1px solid var(--error);color:var(--error);">Delete all saved muxes</button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+        <button type="button" id="dabMuxClearAll" class="btn" style="width:auto;background:transparent;border:1px solid var(--error);color:var(--error);">Delete all saved muxes</button>
+        <button type="button" id="spiResetAll" class="btn" style="width:auto;background:transparent;border:1px solid var(--accent);color:var(--accent);">Re-download all SPI</button>
+      </div>
     </div>
 
     <div class="card card-full">
@@ -1040,6 +1144,18 @@ async function loadCurrentConfig() {
   }
   document.getElementById('fmSeekRssi').value = currentConfig.fm?.seek?.rssiThreshold ?? 17
   document.getElementById('fmSeekSnr').value = currentConfig.fm?.seek?.snrThreshold ?? 3
+  {
+    // prag AGC FM: -12..12 (pasi de 0,5 dB); cu HD Radio activ chip-ul accepta doar pana la +6 (= +3 dB)
+    const thr = document.getElementById('fmAgcThr')
+    const hdOn = (currentConfig.chipType === 4688 || currentConfig.chipType === 4689) && currentConfig.fm?.hd?.enabled === true
+    thr.max = hdOn ? 6 : 12
+    thr.value = Math.max(-12, Math.min(parseInt(thr.max), parseInt(currentConfig.fm?.agcThreshold) || 0))
+    fmAgcLabel()
+    document.getElementById('fmBlend').value = parseInt(currentConfig.fm?.blendOffset) || 0
+    document.getElementById('fmHighcut').value = parseInt(currentConfig.fm?.highcutOffset) || 0
+    document.getElementById('hdA2d').value = parseInt(currentConfig.fm?.hd?.a2dThreshold) || 50
+    tuneLabels()
+  }
   document.getElementById('rdsRegion').value = currentConfig.rds?.region === 'rbds' ? 'rbds' : 'rds'
   // populeaza limbile disponibile (descopera /lang/*.json) si selecteaza-o pe cea din config
   const langSel = document.getElementById('uiLang')
@@ -1067,6 +1183,13 @@ async function loadCurrentConfig() {
     })
   }
   if (themeSel) themeSel.value = currentConfig.ui?.theme || localStorage.getItem('ui_theme') || 'cyan'
+  const skinSel = document.getElementById('uiSkin')
+  if (skinSel && !skinSel.options.length) {
+    fetch('/skins.json').then(r => r.json()).then(list => {
+      list.forEach(s => { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; skinSel.appendChild(o) })
+      skinSel.value = currentConfig.ui?.skin || 'modern'
+    }).catch(() => { const o = document.createElement('option'); o.value = 'modern'; o.textContent = 'Modern'; skinSel.appendChild(o) })
+  } else if (skinSel) skinSel.value = currentConfig.ui?.skin || 'modern'
   fmEl.checked = currentConfig.fm?.enabled !== false
   const dabEl = document.getElementById('dabEnabled')
   if (dabEl) dabEl.checked = currentConfig.dab?.enabled !== false
@@ -1077,7 +1200,16 @@ async function loadCurrentConfig() {
   const hdEl = document.getElementById('hdEnabled')
   hdEl.checked = currentConfig.fm?.hd?.enabled === true
   const hdCapable = currentConfig.chipType === 4688 || currentConfig.chipType === 4689
-  if (fmEl.checked && hdCapable) hdWrap.style.display = 'flex'
+  const fmSubWrap = document.getElementById('fmSubWrap')
+  const dabSubWrap = document.getElementById('dabSubWrap')
+  const hdSubWrap = document.getElementById('hdSubWrap')
+  const syncFmCol = () => {
+    fmSubWrap.style.display = fmEl.checked ? '' : 'none'
+    if (dabSubWrap) dabSubWrap.style.display = (dabEl && dabEl.checked) ? '' : 'none'
+    hdWrap.style.display = (fmEl.checked && hdCapable) ? '' : 'none'
+    hdSubWrap.style.display = (fmEl.checked && hdCapable && hdEl.checked) ? 'flex' : 'none'
+  }
+  syncFmCol()
 
   fmEl.addEventListener('change', async function() {
     // nu lasa ambele moduri dezactivate
@@ -1086,7 +1218,7 @@ async function loadCurrentConfig() {
       alert('At least one receiver (DAB or FM) must stay enabled.')
       return
     }
-    hdWrap.style.display = (this.checked && hdCapable) ? 'flex' : 'none'
+    syncFmCol()
     await fetch('/setup/fm', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1102,6 +1234,7 @@ async function loadCurrentConfig() {
       return
     }
     syncDabMuxCard()
+    syncFmCol()
     await fetch('/setup/dab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1110,6 +1243,7 @@ async function loadCurrentConfig() {
   })
 
   hdEl.addEventListener('change', async function() {
+    syncFmCol()
     await fetch('/setup/fmhd', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1127,6 +1261,50 @@ async function loadCurrentConfig() {
     })
   })
 
+  // DAB: soft mute / comfort noise la semnal slab (DAB_ACF_ENABLE), aplicate imediat pe DAB
+  ;[['dabSoftMute', 'softMute'], ['dabComfortNoise', 'comfortNoise']].forEach(([id, key]) => {
+    const el = document.getElementById(id)
+    el.checked = currentConfig.dab?.[key] === true
+    el.addEventListener('change', async function() {
+      try {
+        const r = await fetch('/setup/dab-acf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, enabled: this.checked }) })
+        const j = await r.json()
+        if (r.ok) { currentConfig.dab = { ...(currentConfig.dab || {}), [key]: this.checked }; showToast(j.applied ? 'Applied (DAB restarted)' : 'Saved (applies at next DAB start)', 'success') }
+        else showToast(j.error || 'Error', 'error')
+      } catch (e) { showToast('Error', 'error') }
+    })
+  })
+
+  const epgRawEl = document.getElementById('epgRawEnabled')
+  epgRawEl.checked = currentConfig.epgRaw?.enabled === true
+  epgRawEl.addEventListener('change', async function() {
+    await fetch('/setup/epgraw', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  const epgAutoEl = document.getElementById('epgAutoEnabled')
+  epgAutoEl.checked = currentConfig.epgAuto?.enabled !== false   // implicit pornit
+  epgAutoEl.addEventListener('change', async function() {
+    await fetch('/setup/epgauto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
+  const radiodnsEl = document.getElementById('radiodnsEnabled')
+  radiodnsEl.checked = currentConfig.radiodns?.enabled !== false   // implicit pornit
+  radiodnsEl.addEventListener('change', async function() {
+    await fetch('/setup/radiodns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
   const hdDiagEl = document.getElementById('hdDiagEnabled')
   hdDiagEl.checked = currentConfig.hdDiag?.enabled === true
   const hdDiagModeEl = document.getElementById('hdDiagMode')
@@ -1138,8 +1316,27 @@ async function loadCurrentConfig() {
       body: JSON.stringify({ enabled: hdDiagEl.checked, mode: parseInt(hdDiagModeEl.value) || 1 })
     })
   }
-  hdDiagEl.addEventListener('change', sendHdDiag)
+  const syncHdDiagMode = () => { hdDiagModeEl.style.display = hdDiagEl.checked ? '' : 'none' }
+  syncHdDiagMode()
+  hdDiagEl.addEventListener('change', () => { syncHdDiagMode(); sendHdDiag() })
   hdDiagModeEl.addEventListener('change', sendHdDiag)
+
+  const hdMapEl = document.getElementById('hdMapEnabled')
+  hdMapEl.checked = currentConfig.hdMap?.enabled === true
+  const hdMapRawEl = document.getElementById('hdMapRaw')
+  const hdMapRawWrap = document.getElementById('hdMapRawWrap')
+  hdMapRawEl.checked = currentConfig.hdMap?.saveRaw === true
+  const syncHdMapRaw = () => { hdMapRawWrap.style.display = hdMapEl.checked ? '' : 'none' }
+  syncHdMapRaw()
+  const sendHdMap = async () => {
+    await fetch('/setup/hdmap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: hdMapEl.checked, saveRaw: hdMapRawEl.checked })
+    })
+  }
+  hdMapEl.addEventListener('change', () => { syncHdMapRaw(); sendHdMap() })
+  hdMapRawEl.addEventListener('change', sendHdMap)
 
   const antEl = document.getElementById('antennaEnabled')
   antEl.checked = currentConfig.antenna?.enabled === true
@@ -1172,6 +1369,27 @@ async function loadCurrentConfig() {
     })
     loadDabMuxes()
   })
+  const spiAllBtn = document.getElementById('spiResetAll')
+  if (spiAllBtn) spiAllBtn.addEventListener('click', async function() {
+    if (!confirm('Re-download SPI (EPG / logos) for ALL muxes?')) return
+    await fetch('/setup/spi-reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ all: true })
+    })
+    loadDabMuxes()
+  })
+}
+
+// SPI descarcat: data + continutul caruselului (din jurnalul descarcarilor)
+function spiInfoText(spi) {
+  if (!spi) return ''
+  const d = new Date(spi.ts)
+  const when = d.toLocaleString(undefined, { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })
+  const k = spi.kinds || {}
+  const part = (lbl, c) => c && c.total ? lbl + ' ' + c.total : ''
+  const what = [part('Programme', k.pi), part('Service info', k.si), part('Groups', k.gi), part('Logos', k.img), part('Other', k.other)].filter(Boolean).join(' · ')
+  return 'SPI: ' + when + (what ? ' · ' + what : '')
 }
 
 async function loadDabMuxes() {
@@ -1188,10 +1406,24 @@ async function loadDabMuxes() {
     box.innerHTML = muxes.map(m =>
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.08);">' +
         '<span><strong>' + escapeHtmlSetup(m.channel) + '</strong> — ' + escapeHtmlSetup(m.ensembleName) +
-        ' <span style="opacity:0.6;">(' + m.serviceCount + ' services)</span></span>' +
+        ' <span style="opacity:0.6;">(' + m.serviceCount + ' services)</span>' +
+        (m.spi ? '<br><span style="opacity:0.6;font-size:0.9em;">' + escapeHtmlSetup(spiInfoText(m.spi)) + '</span>' : '') + '</span>' +
+        '<span style="display:flex;gap:8px;flex-shrink:0;">' +
+        (m.spi ? '<button type="button" data-eid="' + escapeHtmlSetup(m.ensembleId) + '" class="btn spi-reset" style="width:auto;background:transparent;border:1px solid var(--accent);color:var(--accent);padding:4px 12px;min-height:auto;">Re-download SPI</button>' : '') +
         '<button type="button" data-ch="' + m.ch + '" class="btn dab-mux-del" style="width:auto;background:transparent;border:1px solid var(--error);color:var(--error);padding:4px 12px;min-height:auto;">Delete</button>' +
+        '</span>' +
       '</div>'
     ).join('')
+    box.querySelectorAll('.spi-reset').forEach(btn => {
+      btn.addEventListener('click', async function() {
+        await fetch('/setup/spi-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ensembleId: this.dataset.eid })
+        })
+        loadDabMuxes()
+      })
+    })
     box.querySelectorAll('.dab-mux-del').forEach(btn => {
       btn.addEventListener('click', async function() {
         const ch = parseInt(this.dataset.ch)
@@ -1294,7 +1526,7 @@ async function saveConfig() {
     scan: { autoScanOnStart: document.getElementById('autoScanEnabled').checked },
     leds: { enabled: document.getElementById('ledsEnabled').checked },
     antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'] },
-    motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 },\n    dab: { enabled: document.getElementById('dabEnabled').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 } },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, lang: document.getElementById('uiLang').value },
+    motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, epgRaw: { enabled: document.getElementById('epgRawEnabled').checked }, epgAuto: { enabled: document.getElementById('epgAutoEnabled').checked }, radiodns: { enabled: document.getElementById('radiodnsEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 }, hdMap: { enabled: document.getElementById('hdMapEnabled').checked, saveRaw: document.getElementById('hdMapRaw').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked, softMute: document.getElementById('dabSoftMute').checked, comfortNoise: document.getElementById('dabComfortNoise').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked, a2dThreshold: parseInt(document.getElementById('hdA2d').value) || 50 }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 }, agcThreshold: parseInt(document.getElementById('fmAgcThr').value) || 0, blendOffset: parseInt(document.getElementById('fmBlend').value) || 0, highcutOffset: parseInt(document.getElementById('fmHighcut').value) || 0 },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, skin: (document.getElementById('uiSkin')?.value || 'modern'), lang: document.getElementById('uiLang').value },
 	location:  { lat: parseFloat(document.getElementById('locLat').value) || 0, lon: parseFloat(document.getElementById('locLon').value) || 0 },
     auth:      currentConfig.auth      || {},
     lastState: currentConfig.lastState || {},
@@ -1308,11 +1540,54 @@ async function saveConfig() {
   })
 
   if (res.ok) {
+    // titlul paginii urmeaza numele serverului
+    const h1 = document.getElementById('setupH1')
+    if (h1) h1.firstChild.textContent = config.server.name + ' '
+    document.title = config.server.name + ' — Setup'
     showToast('Config saved. Restart the service to apply audio changes.', 'success')
   } else {
     showToast('Error saving config!', 'error')
   }
 }
+
+function fmAgcLabel() {
+  const v = parseInt(document.getElementById('fmAgcThr').value) || 0
+  document.getElementById('fmAgcThrVal').textContent = (v > 0 ? '+' : '') + (v / 2).toFixed(1) + ' dB' + (v === 0 ? ' (default)' : '')
+}
+document.getElementById('fmAgcThr').addEventListener('input', fmAgcLabel)
+document.getElementById('fmAgcThr').addEventListener('change', async () => {
+  const v = parseInt(document.getElementById('fmAgcThr').value) || 0
+  try {
+    const r = await fetch('/setup/fm-agc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ val: v }) })
+    const j = await r.json()
+    if (r.ok) { currentConfig.fm = { ...(currentConfig.fm || {}), agcThreshold: v }; showToast(j.applied ? 'AGC threshold applied' : 'AGC threshold saved (applies in FM mode)', 'success') }
+    else showToast(j.error || 'Error', 'error')
+  } catch (e) { showToast('Error', 'error') }
+})
+
+// Reglaje fine FM/HD: eticheta la miscare, aplicare (si salvare) la eliberarea glisorului
+function tuneLabels() {
+  const sg = v => (v > 0 ? '+' : '') + v
+  const b = parseInt(document.getElementById('fmBlend').value) || 0
+  const h = parseInt(document.getElementById('fmHighcut').value) || 0
+  const a = parseInt(document.getElementById('hdA2d').value) || 50
+  document.getElementById('fmBlendVal').textContent = sg(b) + ' dB' + (b === 0 ? ' (default)' : b > 0 ? ' (mono earlier)' : ' (stereo longer)')
+  document.getElementById('fmHighcutVal').textContent = sg(h) + ' dB' + (h === 0 ? ' (default)' : h > 0 ? ' (cut earlier)' : ' (cut later)')
+  document.getElementById('hdA2dVal').textContent = a + ' dB-Hz' + (a === 50 ? ' (default)' : '')
+}
+;[['fmBlend', 'blend'], ['fmHighcut', 'highcut'], ['hdA2d', 'a2d']].forEach(([id, key]) => {
+  const el = document.getElementById(id)
+  el.addEventListener('input', tuneLabels)
+  el.addEventListener('change', async () => {
+    const v = parseInt(el.value)
+    try {
+      const r = await fetch('/setup/fm-tuning', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, val: v }) })
+      const j = await r.json()
+      if (r.ok) showToast(j.applied ? 'Applied' : 'Saved (applies in FM mode)', 'success')
+      else showToast(j.error || 'Error', 'error')
+    } catch (e) { showToast('Error', 'error') }
+  })
+})
 
 let locMap = null
 let locMarker = null
@@ -1378,7 +1653,8 @@ const loginHTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SI468X Webserver — Login</title>
+  <title>__SRV_NAME__ — Login</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root { --bg:#080e14; --surface:#0d1821; --border:#1a2d42; --accent:#00d2ff; --text:#c8dce8; --muted:#4a6478; --error:#ff5252; }
@@ -1406,7 +1682,7 @@ const loginHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="card">
-  <h1>Si468X <span>Setup</span></h1>
+  <h1>__SRV_NAME__ <span>Setup</span></h1>
   <p>Enter password to access setup</p>
   <div class="err" id="err">Incorrect password</div>
   <label>Password</label>
@@ -1418,8 +1694,21 @@ const loginHTML = `<!DOCTYPE html>
 async function login() {
   const pw = document.getElementById('pw').value
   const res = await fetch('/setup/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw}) })
-  if (res.ok) { window.location.href = '/setup' }
-  else { document.getElementById('err').style.display = 'block' }
+  if (res.ok) {
+    // pagina de unde am venit (?next=/setup/...), altfel setup
+    const nx = new URLSearchParams(location.search).get('next') || ''
+    const ok = nx.indexOf('/setup/') === 0 && nx.indexOf('/setup/login') !== 0 && nx.indexOf('//') < 0 && nx.indexOf('..') < 0
+    window.location.href = ok ? nx : '/setup'
+    return
+  }
+  const err = document.getElementById('err')
+  let msg = 'Incorrect password'
+  if (res.status === 429) {
+    msg = 'Too many attempts'
+    try { msg = (await res.json()).error || msg } catch (e) {}
+  }
+  err.textContent = msg
+  err.style.display = 'block'
 }
 </script>
 </body>
@@ -1431,6 +1720,7 @@ const firstRunHTML = `<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SI468X Webserver — First Run</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root { --bg:#080e14; --surface:#0d1821; --border:#1a2d42; --accent:#00d2ff; --text:#c8dce8; --muted:#4a6478; --error:#ff5252; --success:#00e676; }
@@ -1474,9 +1764,13 @@ const firstRunHTML = `<!DOCTYPE html>
 async function setPassword() {
   const pw1 = document.getElementById('pw1').value
   const pw2 = document.getElementById('pw2').value
-  if (!pw1 || pw1 !== pw2) { document.getElementById('err').style.display='block'; return }
+  const err = document.getElementById('err')
+  if (!pw1 || pw1 !== pw2) { err.textContent = 'Passwords do not match'; err.style.display='block'; return }
+  if (pw1.length < 6) { err.textContent = 'Password must have at least 6 characters'; err.style.display='block'; return }
   const res = await fetch('/setup/first-run', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw1}) })
-  if (res.ok) { window.location.href = '/setup' }
+  if (res.ok) { window.location.href = '/setup'; return }
+  try { err.textContent = (await res.json()).error || 'Error' } catch (e) { err.textContent = 'Error' }
+  err.style.display = 'block'
 }
 </script>
 </body>
@@ -1494,19 +1788,58 @@ function registerSetup(app) {
   })
   // First-run
   app.get('/setup/first-run', (req, res) => {
-    if (readConfig().auth?.password) return res.redirect('/setup/login')
+    if (security.hasPassword(readConfig())) return res.redirect('/setup/login')
     res.send(firstRunHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan'))
   })
   app.post('/setup/first-run', express.json(), (req, res) => {
-    const { password } = req.body
-    if (!password) return res.status(400).json({ error: 'No password' })
     const cfg = readConfig()
-    cfg.auth = { password }
+    // Doar la prima pornire! Altfel oricine ar putea suprascrie parola existenta
+    if (security.hasPassword(cfg)) return res.status(403).json({ error: 'Password already set' })
+    const { password } = req.body || {}
+    if (typeof password !== 'string' || password.length < 6)
+      return res.status(400).json({ error: 'Password must have at least 6 characters' })
+    cfg.auth = { passwordHash: security.hashPassword(password) }
     saveConfig(cfg)
     const token = generateToken()
     activeSessions.set(token, Date.now())
-    res.setHeader('Set-Cookie', `setup_session=${token}; HttpOnly; Path=/; Max-Age=${SESSION_TTL / 1000}`)
+    res.setHeader('Set-Cookie', security.sessionCookie(req, token, SESSION_TTL / 1000))
     res.json({ ok: true })
+  })
+
+  // EPG brut: se aplica la urmatorul grab (serial.js citeste config-ul la oprire), fara restart
+  app.post('/setup/epgraw', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.epgRaw = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // RadioDNS: logo-uri prin internet pentru posturile fara logo SPI (de la urmatorul mux)
+  app.post('/setup/radiodns', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.radiodns = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // EPG automat: se aplica la urmatorul mux (grab-ul in curs nu se opreste)
+  app.post('/setup/epgauto', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.epgAuto = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
   })
 
   // Login
@@ -1535,6 +1868,22 @@ function registerSetup(app) {
       const { getPort } = require('./serial')
       const p = getPort()
       if (p && p.isOpen) p.write(`HDDIAG=${req.body.enabled ? mode : 0}\n`)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // Harti TTN din HD Radio (FW: HDMAP=1 -> $HDRAW=) — aplicat imediat
+  app.post('/setup/hdmap', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.hdMap = { ...(cfg.hdMap || {}), enabled: !!req.body.enabled }
+      if (typeof req.body.saveRaw === 'boolean') cfg.hdMap.saveRaw = req.body.saveRaw
+      saveConfig(cfg)
+      const { getPort } = require('./serial')
+      const p = getPort()
+      if (p && p.isOpen) p.write(`HDMAP=${req.body.enabled ? 1 : 0}\n`)
       res.json({ ok: true })
     } catch(e) {
       res.status(500).json({ error: e.message })
@@ -1613,17 +1962,34 @@ function registerSetup(app) {
     }
   })
 
+  // SPI: sterge inregistrarea descarcarii (un mux sau toate) -> se descarca din nou
+  app.post('/setup/spi-reset', requireAuth, express.json(), (req, res) => {
+    try {
+      const all = req.body.all === true
+      const eid = all ? null : String(req.body.ensembleId || '').trim()
+      if (!all && !/^[0-9A-Fa-f]{1,4}$/.test(eid)) return res.status(400).json({ error: 'invalid ensemble id' })
+      require('./websocket').resetEpgGrab(eid)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
   // Lista muxurilor DAB salvate (pt UI de management)
   app.get('/setup/dab-mux-list', requireAuth, (req, res) => {
     try {
       const { getScanResultsCompact, DAB_CHANNELS } = require('./state')
       const results = getScanResultsCompact()
+      // jurnalul descarcarilor SPI (cheia = ensemble ID, fara diferenta de majuscule)
+      const spiLog = {}
+      try { for (const [k, v] of Object.entries(require('./websocket').listEpgGrabs())) spiLog[k.toUpperCase()] = v } catch (e) {}
       const list = results.map((r, ch) => r ? {
         ch,
         channel: DAB_CHANNELS?.[ch]?.name || String(ch),
         ensembleName: r.ensemble || r.ensembleName || '(unknown)',
         ensembleId: r.ensembleId || '',
-        serviceCount: (r.services || []).length
+        serviceCount: (r.services || []).length,
+        spi: (() => { const e = spiLog[String(r.ensembleId || '').toUpperCase()]; return e ? { ts: e.ts, kinds: e.kinds || null } : null })()
       } : null).filter(m => m && m.serviceCount > 0)
       res.json({ ok: true, muxes: list })
     } catch(e) {
@@ -1681,31 +2047,115 @@ function registerSetup(app) {
   })
 
   app.get('/setup/login', (req, res) => {
-    if (!readConfig().auth?.password) return res.redirect('/setup/first-run')
-    if (isValidSession(req)) return res.redirect('/setup')
-    res.send(loginHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan'))
+    if (!security.hasPassword(readConfig())) return res.redirect('/setup/first-run')
+    if (isValidSession(req)) return res.redirect(safeNext(req.query.next) || '/setup')
+    res.send(loginHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan').split('__SRV_NAME__').join(srvNameHtml()))
   })
   app.post('/setup/login', express.json(), (req, res) => {
+    const ip = security.clientIp(req)
+    const wait = security.loginBlocked(ip)
+    if (wait) {
+      return res.status(429).json({ error: `Too many attempts, try again in ${Math.ceil(wait / 60)} min` })
+    }
     const cfg = readConfig()
-    const { password } = req.body
-    if (!cfg.auth?.password || password !== cfg.auth.password) return res.status(401).json({ error: 'Wrong password' })
+    const { password } = req.body || {}
+    if (!security.hasPassword(cfg) || !security.checkPassword(cfg, password, saveConfig)) {
+      security.loginFailed(ip)
+      require('./logger').warn(`[SETUP] failed login from ${ip}`)
+      return res.status(401).json({ error: 'Wrong password' })
+    }
+    security.loginSucceeded(ip)
     const token = generateToken()
     activeSessions.set(token, Date.now())
-    res.setHeader('Set-Cookie', `setup_session=${token}; HttpOnly; Path=/; Max-Age=${SESSION_TTL / 1000}`)
+    res.setHeader('Set-Cookie', security.sessionCookie(req, token, SESSION_TTL / 1000))
     res.json({ ok: true })
   })
 
   // Calibrare acord intrare DAB: /setup/antcal
   require('./antcal').registerAntcal(app, requireAuth, express)
+  // Scanare continua DAB: /setup/dabscan
+  require('./dabwatch').registerDabWatch(app, requireAuth, express)
+
+  // Prag AGC FM (AGC_RF_THRESHOLD 0x170C, -12..12 = pasi de 0,5 dB): salvat in config si,
+  // daca receptorul e pe FM, trimis imediat (cipul il aplica fara reacordare)
+  app.post('/setup/fm-agc', requireAuth, express.json(), (req, res) => {
+    const v = parseInt(req.body?.val)
+    if (isNaN(v) || v < -12 || v > 12) return res.status(400).json({ error: 'Value must be -12..12' })
+    const cfg = readConfig()
+    saveConfig({ ...cfg, fm: { ...(cfg.fm || {}), agcThreshold: v } })
+    let applied = false
+    try {
+      const { getPort } = require('./serial')
+      const { state } = require('./state')
+      const p = getPort()
+      if (p && p.isOpen && state.mode === 'fm') {
+        p.write(`PROP=170C,${v}\n`)
+        // cipul aplica pragul nou sigur doar la acord: reacordam aceeasi frecventa (~0,1 s)
+        if (state.fmFreq && !state.fmBandscanning && !state.scanning)
+          setTimeout(() => { try { p.write(`TUNE=${state.fmFreq}\n`) } catch (e) {} }, 150)
+        applied = true
+      }
+    } catch (e) {}
+    res.json({ ok: true, applied })
+  })
+
+  // DAB soft mute / comfort noise (DAB_ACF_ENABLE 0xB500): salvate in config si, pe DAB, trimise imediat
+  app.post('/setup/dab-acf', requireAuth, express.json(), (req, res) => {
+    const key = String(req.body?.key || '')
+    if (key !== 'softMute' && key !== 'comfortNoise') return res.status(400).json({ error: 'Invalid key' })
+    const cfg = readConfig()
+    const dab = { ...(cfg.dab || {}), [key]: req.body?.enabled === true }
+    saveConfig({ ...cfg, dab })
+    let applied = false
+    try {
+      const { getPort } = require('./serial')
+      const { state } = require('./state')
+      const p = getPort()
+      // cipul ia DAB_ACF_ENABLE doar la pornirea DAB (testat: din mers nu are efect)
+      // -> repornim DAB pe loc; startDab() trimite PROP=B500 dupa MODE=dab
+      if (p && p.isOpen && state.mode === 'dab') applied = require('./websocket').restartDab()
+    } catch (e) {}
+    res.json({ ok: true, applied })
+  })
+
+  // Reglaje fine FM/HD (modules/fmtuning.js): salvate in config si, pe FM, trimise imediat
+  app.post('/setup/fm-tuning', requireAuth, express.json(), (req, res) => {
+    const key = String(req.body?.key || '')
+    const v = parseInt(req.body?.val)
+    const lim = { blend: [-10, 10], highcut: [-10, 10], a2d: [44, 64] }[key]
+    if (!lim || isNaN(v) || v < lim[0] || v > lim[1]) return res.status(400).json({ error: 'Invalid value' })
+    const cfg = readConfig()
+    const fm = { ...(cfg.fm || {}) }
+    if (key === 'blend') fm.blendOffset = v
+    if (key === 'highcut') fm.highcutOffset = v
+    if (key === 'a2d') fm.hd = { ...(fm.hd || {}), a2dThreshold: v }
+    saveConfig({ ...cfg, fm })
+    let applied = false
+    try {
+      const t = require('./fmtuning')
+      const { getPort } = require('./serial')
+      const { state } = require('./state')
+      const p = getPort()
+      const hdOn = (cfg.chipType === 4688 || cfg.chipType === 4689) && fm.hd?.enabled === true
+      if (p && p.isOpen && state.mode === 'fm' && (key !== 'a2d' || hdOn)) {
+        const cmds = key === 'blend' ? t.blendCmds(v) : key === 'highcut' ? t.highcutCmds(v) : t.a2dCmds(v)
+        cmds.forEach((c, i) => setTimeout(() => { try { p.write(c + '\n') } catch (e) {} }, i * 60))
+        applied = true
+      }
+    } catch (e) {}
+    res.json({ ok: true, applied })
+  })
 
   // Setup page - protejat
   app.get('/setup', requireAuth, (req, res) => {
-    res.send(setupHTML)
+    res.send(setupHTML.split('__SRV_NAME__').join(srvNameHtml()))
   })
 
   // Get current config
   app.get('/setup/config', requireAuth, (req, res) => {
-    res.json(readConfig())
+    // fara parola / hash: pagina nu are nevoie de ele
+    const { auth, ...cfg } = readConfig()
+    res.json(cfg)
   })
 
   // List serial ports
@@ -1729,7 +2179,11 @@ function registerSetup(app) {
   app.post('/setup/save', requireAuth, express.json(), (req, res) => {
     try {
       const existing = readConfig()
-      saveConfig({ ...req.body, auth: existing.auth, chipFw: existing.chipFw })
+      // setari care nu apar in pagina (ex. hdMap.saveRaw) raman cum erau
+      const hdMap = { ...(existing.hdMap || {}), ...(req.body.hdMap || {}) }
+      // antena curenta nu e in pagina de setup: o pastram (altfel revenea pe A la fiecare Save)
+      const antenna = { ...(req.body.antenna || {}), current: existing.antenna?.current || 0 }
+      saveConfig({ ...req.body, hdMap, antenna, auth: existing.auth, chipFw: existing.chipFw })
       // Regiune RDS schimbata -> de-emfaza trece pe implicitul noii regiuni
       // (RBDS = 75us, RDS = 50us); utilizatorul o poate schimba apoi din pagina
       const oldRegion = existing.rds?.region === 'rbds' ? 'rbds' : 'rds'
@@ -1755,7 +2209,7 @@ function registerSetup(app) {
       // Propaga tema si regiunea RDS catre toti clientii fara restart
       try {
         const { broadcast } = require('./websocket')
-        broadcast({ type: 'uiSettings', uiTheme: req.body.ui?.theme || 'cyan', rdsRegion: req.body.rds?.region || 'rds' })
+        broadcast({ type: 'uiSettings', uiTheme: req.body.ui?.theme || 'cyan', uiSkin: req.body.ui?.skin || 'modern', rdsRegion: req.body.rds?.region || 'rds' })
       } catch(e) {}
       res.json({ ok: true })
     } catch(e) {
@@ -1765,4 +2219,4 @@ function registerSetup(app) {
 
 }
 
-module.exports = { registerSetup }
+module.exports = { registerSetup, isValidSession }

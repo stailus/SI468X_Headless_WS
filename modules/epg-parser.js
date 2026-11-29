@@ -20,8 +20,9 @@ function parseMscHeader(pkt) {
     const userAccessFlag = (b0 >> 4) & 1;
     pos++; // continuity/repetition byte
     if (extensionFlag) pos += 2;
-    let segNum = 0;
+    let segNum = 0, lastSeg = true;   // fara segmentare = un singur segment
     if (segmentFlag) {
+        lastSeg = (pkt[pos] & 0x80) !== 0;
         segNum = ((pkt[pos] & 0x7F) << 8) | pkt[pos + 1];
         pos += 2;
     }
@@ -33,7 +34,7 @@ function parseMscHeader(pkt) {
         if (tidFlag) { transportId = (pkt[pos] << 8) | pkt[pos + 1]; pos += 2; }
         pos += lenInd - (tidFlag ? 2 : 0);
     }
-    return { segNum, transportId, payloadStart: pos };
+    return { segNum, lastSeg, transportId, payloadStart: pos };
 }
 
 // ── Segment assembly ────────────────────────────────────────────────────────
@@ -42,6 +43,7 @@ function assembleObjects(buffer) {
     // Separam type 4 (MOT body) si type 6 (MOT directory)
     const bodySegs = new Map();
     const dirSegs  = new Map();
+    const bodyLast = new Map();   // TID -> numarul ultimului segment (flag "last")
     let pos = 0;
     while (pos + 6 <= buffer.length) {
         const pktLen = buffer.readUInt16LE(pos + 4);
@@ -61,7 +63,17 @@ function assembleObjects(buffer) {
         } else {
             if (!bodySegs.has(h.transportId)) bodySegs.set(h.transportId, new Map());
             bodySegs.get(h.transportId).set(h.segNum, payload);
+            if (h.lastSeg) bodyLast.set(h.transportId, h.segNum);
         }
+    }
+    // obiecte complete: toate segmentele de la 0 la ultimul (altfel un PNG ar iesi taiat)
+    const complete = new Set();
+    for (const [tid, segs] of bodySegs) {
+        const last = bodyLast.get(tid);
+        if (last === undefined) continue;
+        let ok = true;
+        for (let i = 0; i <= last; i++) if (!segs.has(i)) { ok = false; break; }
+        if (ok) complete.add(tid);
     }
     function assemble(segsMap) {
         const objects = new Map();
@@ -71,7 +83,7 @@ function assembleObjects(buffer) {
         }
         return objects;
     }
-    return { objects: assemble(bodySegs), directory: assemble(dirSegs) };
+    return { objects: assemble(bodySegs), directory: assemble(dirSegs), complete };
 }
 
 // ── SPI length decoder ──────────────────────────────────────────────────────
@@ -476,16 +488,54 @@ function parseEpgPackets(buffer) {
 
 // ── Logo extraction ──────────────────────────────────────────────────────────
 
-function extractLogos(objects, directory = new Map()) {
-    // Step 1: Colecteaza PNG-uri per TID
+// PNG sau JPEG (standardul permite ambele; ex. MPBNL trimite logo-urile ca .jpg).
+// Se salveaza tot sub numele *_WxH.png folosit peste tot ca cheie; browserul recunoaste
+// formatul dupa continut, iar mime-ul trimis paginii se ia din continut (serial.js).
+function isLogoImage(obj) {
+    return obj.length > 8 && ((obj[0]===0x89 && obj[1]===0x50 && obj[2]===0x4E && obj[3]===0x47) ||
+                              (obj[0]===0xFF && obj[1]===0xD8 && obj[2]===0xFF));
+}
+
+function extractLogos(objects, directory = new Map(), complete = null) {
+    // Step 1: Colecteaza PNG-uri per TID (doar obiectele primite complet)
     const pngByTid = new Map();
     for (const [tid, obj] of objects) {
-        if (obj.length > 8 && obj[0]===0x89 && obj[1]===0x50 && obj[2]===0x4E && obj[3]===0x47) {
+        if (complete && !complete.has(tid)) continue;
+        if (isLogoImage(obj)) {
             pngByTid.set(tid, obj);
         }
     }
 
-    // Step 2: MOT Directory vine pe type 6 - deja separat in `directory`
+    // Step 2a: directorul MOT parsat dupa standard (EN 301 234): ContentName -> TID.
+    // Merge si cand fisierele nu au extensia ".png" (ex. TelTower Madrid: logo-urile se numesc "a", "b"...).
+    const filenameToTid = new Map();
+    for (const [, dir] of directory) {
+        if (dir.length < 13) continue;
+        const nobj = dir.readUInt16BE(4);
+        let d = 13 + dir.readUInt16BE(11);
+        for (let i = 0; i < nobj && d + 9 <= dir.length; i++) {
+            const tid = dir.readUInt16BE(d); d += 2;
+            const h = dir.subarray(d);
+            const hdrSize = ((h[3] & 0x0f) << 9) | (h[4] << 1) | (h[5] >> 7);
+            if (hdrSize < 7 || hdrSize > h.length) break;
+            let x = 7, name = '';
+            while (x < hdrSize) {
+                const pli = h[x] >> 6, pid = h[x] & 0x3f; x++;
+                let len = pli === 0 ? 0 : pli === 1 ? 1 : pli === 2 ? 4 : 0;
+                if (pli === 3) { if (h[x] & 0x80) { len = ((h[x] & 0x7f) << 8) | h[x + 1]; x += 2; } else { len = h[x] & 0x7f; x++; } }
+                if (pid === 0x0c && len > 1) name = h.subarray(x + 1, x + len).toString('latin1');
+                x += len;
+            }
+            if (name && pngByTid.has(tid)) {
+                filenameToTid.set(name, tid);
+                const normalized = name.replace(/^[^a-zA-Z0-9]+/, '');
+                if (normalized !== name) filenameToTid.set(normalized, tid);
+            }
+            d += hdrSize;
+        }
+    }
+
+    // Step 2b (vechi, euristic): MOT Directory vine pe type 6 - deja separat in `directory`
     let motDir = null;
     for (const [, obj] of directory) {
         if (obj.length > 50 && obj.indexOf(Buffer.from('.png')) > 0) {
@@ -503,12 +553,11 @@ function extractLogos(objects, directory = new Map()) {
         }
     }
 
-    if (!motDir) return [];
+    if (!motDir && !filenameToTid.size) return [];
 
     // Step 3: Parse MOT directory - TID la bytes[-12:-10] fata de end-ul filename
-    const filenameToTid = new Map();
     let searchPos = 0;
-    while (searchPos < motDir.length - 4) {
+    while (motDir && searchPos < motDir.length - 4) {
         const pngIdx = motDir.indexOf(Buffer.from('.png'), searchPos);
         if (pngIdx < 0) break;
 
@@ -525,7 +574,7 @@ function extractLogos(objects, directory = new Map()) {
                 foundTid = tid; break;
             }
         }
-        if (foundTid) {
+        if (foundTid && !filenameToTid.has(fname)) {
             filenameToTid.set(fname, foundTid);
             const normalized = fname.replace(/^[^a-zA-Z0-9]+/, '');
             if (normalized !== fname) filenameToTid.set(normalized, foundTid);
@@ -664,10 +713,11 @@ function extractLogos(objects, directory = new Map()) {
 // ── Logo extraction pentru servicii SPI dedicat ──────────────────────────────
 // Format NDR/standard: @e0_dSIDHEX_WIDTHxHEIGHT_INDEX.png
 // TID gasit in directorul MOT prin cautare backwards
-function extractLogosFromSpiService(objects, directory = new Map(), ensembleInfo = {}) {
+function extractLogosFromSpiService(objects, directory = new Map(), ensembleInfo = {}, complete = null) {
     const pngByTid = new Map();
     for (const [tid, obj] of objects) {
-        if (obj.length > 8 && obj[0]===0x89 && obj[1]===0x50 && obj[2]===0x4E && obj[3]===0x47) {
+        if (complete && !complete.has(tid)) continue;
+        if (isLogoImage(obj)) {
             pngByTid.set(tid, obj);
         }
     }
@@ -719,8 +769,8 @@ function extractLogosFromSpiService(objects, directory = new Map(), ensembleInfo
             // Parse filename: e0_dSIDHEX_WIDTHxHEIGHT_INDEX
             // sau format vechi: SIDHEXa
             let sidHex = null, dim = null;
-            // Format NDR: e0_dSIDHEX_WIDTHxHEIGHT_INDEX
-            const m1 = fname.match(/[0-9a-fA-F]{2}_d([0-9a-fA-F]+)_(\d+x\d+)_\d+\.png$/);
+            // Format NDR: e0_dSIDHEX_WIDTHxHEIGHT_INDEX; fara "d" la Madrid (RNE/MF): e2_efea_128x128_2
+            const m1 = fname.match(/[0-9a-fA-F]{2}_d?([0-9a-fA-F]{4,8})_(\d+x\d+)_\d+\.png$/);
             if (m1) { sidHex = m1[1].toUpperCase(); dim = m1[2]; }
             else {
                 // Format Brussels: SIDHEXa/b/c/d
@@ -763,17 +813,14 @@ function extractLogosFromSpiService(objects, directory = new Map(), ensembleInfo
  * logos = [ { bearer, filename, data: Buffer } ]
  */
 function parseEpgPacketsFull(buffer, ensembleInfo = {}) {
-    const { objects, directory } = assembleObjects(buffer);
+    const { objects, directory, complete } = assembleObjects(buffer);
     const xmlFiles = parseEpgPackets(buffer);
-    // Detectam tipul de serviciu: EPG normal sau SPI logos dedicat
-    const hasEpg = [...objects.values()].some(obj => obj.length > 0 && obj[0] === 0x02);
-    let logos;
-    if (hasEpg) {
-        logos = extractLogos(objects, directory);
-    } else {
-        // Serviciu SPI logos dedicat (format Brussels)
-        logos = extractLogosFromSpiService(objects, directory, ensembleInfo);
-    }
+    // Detectam tipul de serviciu: EPG (0x02) sau doar SI (0x03, lista de servicii cu logo-uri,
+    // ex. "EPG ORS" Austria) -> logo-urile se leaga prin SI. Daca nu iese nimic,
+    // incercam formatul de serviciu SPI logos dedicat (NDR / Brussels).
+    const hasSpi = [...objects.values()].some(obj => obj.length > 0 && (obj[0] === 0x02 || obj[0] === 0x03));
+    let logos = hasSpi ? extractLogos(objects, directory, complete) : [];
+    if (!logos.length) logos = extractLogosFromSpiService(objects, directory, ensembleInfo, complete);
     return { xmlFiles, logos };
 }
 

@@ -36,10 +36,20 @@ const { info, warn, error } = require('./logger')
 const { initRds, rdsParseString, rdsClear } = require('./rds')
 const { getLastState, saveLastState, getDeemph } = require('./laststate')
 const hdLogos = require('./hdlogos')
+// fereastra pentru rata de cadre audio HD cu erori (vezi $S)
+const hdErrWin = []
+const hdServices = require('./hdservices')
+const hdMaps = require('./hdmaps')
+const journaline = require('./journaline')
+const bwsMod = require('./bws')
+const xpadSpi = require('./xpadspi')
+hdMaps.setBroadcast((m) => broadcast(m))
+hdMaps.setFreqGetter(() => state.fmFreq)
 
 const SERIAL_LOG_TO_FILE = true
 const SERIAL_LOG_TO_FILE_SLIDESHOW = false
-const EPG_SAVE_RAW = false
+// EPG brut (.bin in data/epg/raw): din setup -> config.json epgRaw.enabled, citit la fiecare grab
+function epgSaveRaw() { try { return JSON.parse(fs.readFileSync('./config.json', 'utf8')).epgRaw?.enabled === true } catch (e) { return false } }
 const SAVE_SLIDESHOW_IMAGES = false
 const logStream = SERIAL_LOG_TO_FILE ? fs.createWriteStream('./serial.log', { flags: 'a' }) : null
 
@@ -53,6 +63,32 @@ function logSerial(msg) {
 // Salveaza o imagine slideshow (base64) pe disc daca SAVE_SLIDESHOW_IMAGES=true.
 // mime: 'image/jpeg' sau 'image/png' -> extensia fisierului.
 let _lastSavedSlideHash = null
+// ── Logo SPI ca imagine a serviciului, pana la primul SLS ───────────────────
+// Ordinea: SLS (cand vine) > logo SPI 320x240 > 128x128 (extra/) > imaginea implicita.
+// Logo-urile sunt cele descarcate automat din serviciul SPI al muxului (data/epg/logos).
+// Mesajul are source:'logo' (nu e SLS: pagina nu aprinde chip-ul SLS).
+function spiLogoBase64(sid) {
+  if (!sid) return null
+  const s = String(sid).toLowerCase()
+  // prefixul fisierului = prima cifra a SID-ului + ECC (ex. "ae0" pentru Austria), ca sa nu
+  // confundam acelasi SID din alta tara; fara potrivire exacta, primul gasit
+  const pref = s[0] + String(state.ensembleEcc || '').toLowerCase()
+  for (const [dir, size] of [['./data/epg/logos', '320x240'], ['./data/epg/logos/extra', '128x128']]) {
+    let files = []
+    try { files = fs.readdirSync(dir) } catch (e) { continue }
+    const cand = files.filter(f => f.toLowerCase().endsWith(`_${s}_${size}.png`))
+    const f = cand.find(n => pref.length > 1 && n.toLowerCase().startsWith(pref)) || cand[0]
+    if (f) { try { return fs.readFileSync(dir + '/' + f).toString('base64') } catch (e) {} }
+  }
+  return null
+}
+function serviceImageMsg(serviceIdx) {
+  const svc = (state.servicesList || []).find(x => String(x.id) === String(serviceIdx))
+  const logo = spiLogoBase64(svc?.sid)
+  if (logo) return { type: 'image', mime: logo.startsWith('/9j/') ? 'image/jpeg' : 'image/png', source: 'logo', data: logo }   // logo SPI: PNG sau JPEG
+  return { type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') }
+}
+
 function saveSlideshowImage(base64, mime) {
   if (!SAVE_SLIDESHOW_IMAGES || !base64) return
   // dedup: postul retrimite aceeasi imagine des; salvam doar daca s-a schimbat
@@ -224,6 +260,7 @@ function decodeHdAlert(buf) {
 }
 
 function hdStationReset() {
+  hdMaps.reset()
   state.hdStation = null
   state.hdAlert = null
   state.hdPty = null
@@ -240,6 +277,38 @@ function hdImagesResetStation() {
 
 let port = null
 let serviceRestored = false
+
+// lastState pentru serviciul activ: indexul se poate schimba intre doua acorduri
+// (firmware-ul ordoneaza lista dupa cum apar serviciile) -> retinem si SID + nume
+function sidOf(id) {
+  const svc = (state.servicesList || []).find(s => String(s.id) === String(id))
+  return svc?.sid || null
+}
+function lastServicePatch(id) {
+  const svc = (state.servicesList || []).find(s => String(s.id) === String(id))
+  return { dabService: id, dabSid: svc?.sid || null, dabName: svc?.name || null }
+}
+
+// La pornire si la revenirea din FM: reporneste serviciul din lastState, cautat
+// dupa SID (+nume), doar pe canalul salvat. Se incearca la fiecare $L/$SIDS pana
+// apare in lista; un serviciu ales intre timp de utilizator are prioritate.
+function armServiceRestore() { serviceRestored = false }
+function tryRestoreService() {
+  if (serviceRestored || state.service || state.mode === 'fm') return
+  const ls = getLastState()
+  if (ls.dabService == null || String(state.tune) !== String(ls.dabTune)) return
+  let id = null
+  if (ls.dabSid) id = require('./websocket').resolveServiceId({ id: String(ls.dabService), sid: ls.dabSid, name: ls.dabName }, false)
+  else if ((state.servicesList || []).some(s => String(s.id) === String(ls.dabService))) id = String(ls.dabService)
+  if (id === null) return
+  const svc = state.servicesList.find(s => String(s.id) === id)
+  if (!svc || !svc.name) return                     // asteptam lista cu nume
+  serviceRestored = true
+  info(`Restoring service from lastState: ${svc.name} (${ls.dabSid || '-'}) -> ${id}`)
+  port.write(`SERVICE=${id}\n`)
+  broadcast({ type: 'activeService', ch: parseInt(state.tune), id, sid: sidOf(id) })
+  broadcast(serviceImageMsg(id))
+}
 let epgGrabbing = false
 let _awaitingTune = false   // true intre >>> TUNE=X si *TUNE=X — ignora $L= in aceasta fereastra
 let epgGrabFile = null
@@ -262,8 +331,19 @@ const _cp1252 = new TextDecoder('windows-1252')
 function decodeSerialLine(raw) {
   if (!/[\x80-\xFF]/.test(raw)) return raw
   const bytes = Buffer.from(raw, 'latin1')
-  try { return _utf8Strict.decode(bytes) } catch (e) {}
-  return _cp1252.decode(bytes).replace(/[\u0080-\u009F]/g, '')
+  try { return fixMojibake(_utf8Strict.decode(bytes)) } catch (e) {}
+  return fixMojibake(_cp1252.decode(bytes).replace(/[\u0080-\u009F]/g, ''))
+}
+
+// Texte codate de doua ori la statie: UTF-8 citit ca Latin-1 si retrimis
+// (ex. "BeyoncÃ©" in loc de "Beyoncé", "MÃ¼nchen" in loc de "München").
+// Doar secventele care formeaza un caracter UTF-8 valid sunt refacute.
+const _mojiRe = /[\u00C2-\u00DF][\u0080-\u00BF]|[\u00E0-\u00EF][\u0080-\u00BF]{2}|[\u00F0-\u00F4][\u0080-\u00BF]{3}/g
+function fixMojibake(s) {
+  if (!/[\u00C2-\u00F4]/.test(s)) return s
+  return s.replace(_mojiRe, m => {
+    try { return _utf8Strict.decode(Buffer.from(m, 'latin1')) } catch (e) { return m }
+  })
 }
 
 function getServiceType(id) {
@@ -274,6 +354,7 @@ function getServiceType(id) {
 function resetMuxState() {
   state.ensemble     = null
   state.ensembleName = null
+  state.ensembleEcc  = null   // altfel ramane ECC-ul muxului anterior (RadioDNS / SPI cu tara gresita)
   state.servicesList = []
   state.serviceInfo  = {}
   state.serviceType  = null
@@ -287,6 +368,9 @@ function resetMuxState() {
   slideshowChunks    = []
   collectingBase64   = false
   state._cachedServicesList = null
+  // mux nou / acelasi mux dupa alt canal = vizita noua: descarcarile automate (SPI, BWS) pot reincerca
+  try { require('./websocket').onMuxReset() } catch (e) {}
+  try { bwsMod.resetAuto() } catch (e) {}
   broadcast({ type: 'muxReset' })
   broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
 }
@@ -309,6 +393,20 @@ function initSerial() {
     baudRate: config.serial.baudRate
   })
 
+  // Protectie: o scriere = O SINGURA comanda. O valoare venita din afara care contine
+  // CR/LF (ex. "0\nPROP=...") ar strecura alte comenzi in firmware -> refuzata.
+  const rawWrite = port.write.bind(port)
+  port.write = (data, ...rest) => {
+    if (typeof data === 'string') {
+      const body = data.endsWith('\n') ? data.slice(0, -1) : data
+      if (/[\r\n\0]/.test(body)) {
+        warn(`[SERIAL] blocked multi-line command: ${JSON.stringify(data).slice(0, 120)}`)
+        return false
+      }
+    }
+    return rawWrite(data, ...rest)
+  }
+
   setScannerPort(port)
   setWsPort(port)
   initRds()
@@ -326,6 +424,8 @@ function initSerial() {
       port.write('ENABLE=1\n')
       state.enabled = true
       info('SI468X Receiver enabled')
+      // versiunea firmware-ului (data compilarii); firmware vechi raspunde cu eroare -> ignorat
+      setTimeout(() => { try { port.write('VER=1\n') } catch (e) {} }, 300)
 
       // Pornire din lastState
       const ls = getLastState()
@@ -362,10 +462,17 @@ function initSerial() {
         const seekCfg = config.fm?.seek
         if (seekCfg?.rssiThreshold !== undefined) seq.push(`FMSEEKRSSI=${seekCfg.rssiThreshold}`)
         if (seekCfg?.snrThreshold  !== undefined) seq.push(`FMSEEKSNR=${seekCfg.snrThreshold}`)
+        // prag AGC FM ales in setup (implicit 0 = valoarea cipului, nu mai trimitem)
+        if (parseInt(config.fm?.agcThreshold)) seq.push(`PROP=170C,${parseInt(config.fm.agcThreshold)}`)
         // HDENABLE doar pe chip HD-capable (4688/4689) — pe Si4684 FW nu cunoaste comanda (#2)
         const hdCapable = config.chipType === 4688 || config.chipType === 4689
         if (hdCapable) seq.push(`HDENABLE=${config.fm?.hd?.enabled === true ? 1 : 0}`)
         if (hdCapable) seq.push(`HDDIAG=${config.hdDiag?.enabled === true ? (config.hdDiag.mode || 1) : 0}`)
+        if (hdCapable) seq.push(`HDMAP=${config.hdMap?.enabled === true ? 1 : 0}`)
+        const hdPortsCmd = hdCapable ? hdServices.initCommand() : null   // porturi HD tinute minte
+        if (hdPortsCmd) seq.push(hdPortsCmd)
+        // reglaje fine FM/HD din setup (blend, high-cut, prag HD), doar cele schimbate
+        seq.push(...require('./fmtuning').fmTuningCommands(config, hdCapable && config.fm?.hd?.enabled === true))
         if (ls.fmFreq) seq.push(`TUNE=${ls.fmFreq}`)
       } else {
         // DAB: mode, led, antena, debug, tune (SERVICE se restaureaza la $L)
@@ -373,6 +480,8 @@ function initSerial() {
         seq.push(`LEDS=${ledsEnabled}`)
         if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
         seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
+        // soft mute / comfort noise DAB din setup (FW porneste cu ele oprite)
+        if (require('./fmtuning').dabAcfValue(config)) seq.push(require('./fmtuning').dabAcfCmd(config))
         if (ls.dabTune !== null) seq.push(`TUNE=${ls.dabTune}`)
       }
 
@@ -407,9 +516,9 @@ function initSerial() {
     // plus chunk-urile base64 multi-linie) se logheaza doar daca
     // SERIAL_LOG_TO_FILE_SLIDESHOW=true (altfel umple log-ul cu base64 mare).
     // $EPGRAW= (date EPG brute) se sar mereu din serial.log — se salveaza separat
-    // in fisier .bin daca EPG_SAVE_RAW=true (pt analiza).
+    // in fisier .bin daca e activ "Save raw EPG" in setup (pt analiza).
     const isSlideshow = line.startsWith('$M=') || collectingBase64
-    const isEpgRaw = line.startsWith('$EPGRAW=')
+    const isEpgRaw = line.startsWith('$EPGRAW=') || line.startsWith('$JML=') || line.startsWith('$XSPI=')   // Journaline / SPI din X-PAD la fel: mult si brut
     if (!line.startsWith('$S=') && !line.startsWith('$R=') && !isEpgRaw &&
         (!isSlideshow || SERIAL_LOG_TO_FILE_SLIDESHOW)) {
       logSerial(`${state.mode === 'fm' ? 'fm=' + state.fmFreq : 'tune=' + state.tune} | ${line}`)
@@ -452,6 +561,12 @@ function initSerial() {
       try { require('./antcal').handleCalLine(line) } catch(e) {}
     } else if (line.startsWith('$DBG ')) {
       try { require('./antcal').handleDbgLine(line) } catch(e) {}
+    }
+
+    if (line.startsWith('*VER=')) {
+      state.fwBuild = line.slice(5).trim()
+      info(`Firmware build: ${state.fwBuild}`)
+      return
     }
 
     if (line.startsWith('$CHIP=')) {
@@ -528,13 +643,15 @@ function initSerial() {
       const payload = line.slice(3).trim()
       rdsParseString(payload)
       // Forward grupul brut catre /rds (format RDSExpert: AAAA BBBB CCCC DDDD,
-      // blocurile nerecuperabile ca ----; BLE = 2 biti/bloc, A in bitii 7-6)
+      // BLE = 2 biti/bloc, A in bitii 7-6). Ca ---- trimitem blocurile
+      // necorectabile (3) si pe cele cu 3-5 biti corectati (2), des corectate
+      // gresit (ex. AF false 107.8 / 87.6 la WWPR, care emite E0CD = 0 AF)
       if (payload.length >= 16 && /^[0-9A-Fa-f]+$/.test(payload)) {
         const ble = payload.length >= 18 ? parseInt(payload.slice(16, 18), 16) : 0
         const blk = []
         for (let i = 0; i < 4; i++) {
           const err = (ble >> (6 - i * 2)) & 0x03
-          blk.push(err === 3 ? '----' : payload.slice(i * 4, i * 4 + 4).toUpperCase())
+          blk.push(err >= 2 ? '----' : payload.slice(i * 4, i * 4 + 4).toUpperCase())
         }
         broadcastRdsRaw(blk.join(' ') + '\n')
       }
@@ -641,23 +758,34 @@ function initSerial() {
 	  const newAudAcq  = obj.AUDACQ === '1'
 	  const newSubs    = parseInt(obj.SUBS) || 0
 	  const newCodec   = parseInt(obj.CODEC) ?? 0xFF
+	  const newPsMode  = parseInt(obj.PSMODE) || 0      // modul de serviciu primar (1 = MP1, 3 = MP3 ...)
 
-	  // broadcast doar daca s-a schimbat ceva important
+	  const newCdnr    = parseInt(obj.CDNR) || 0
+	  const newDaai    = obj.DAAI !== undefined ? (parseInt(obj.DAAI) || 0) / 4 : null
+
+	  // broadcast doar daca s-a schimbat ceva (FW trimite $H doar la schimbari, iar
+	  // C/N si DAAI sunt afisate in pagina -> trebuie sa ajunga si ele)
 	  if (newLogo    === state.hdLogo    &&
 		  newAcq     === state.hdAcq     &&
 		  newDigital === state.hdDigital &&
 		  newAudAcq  === state.hdAudAcq  &&
 		  newSubs    === state.hdSubs    &&
-		  newCodec   === state.hdCodec) return
+		  newCodec   === state.hdCodec   &&
+		  newPsMode  === state.hdPsMode  &&
+		  newCdnr    === state.hdCdnr    &&
+		  newDaai    === state.hdDaai) return
 
 	  state.hdLogo    = newLogo
 	  state.hdAcq     = newAcq
 	  const wasDigital = state.hdDigital
 	  state.hdDigital = newDigital
 	  state.hdAudAcq  = newAudAcq
-	  state.hdCdnr    = parseInt(obj.CDNR) || 0
+	  state.hdCdnr    = newCdnr
+	  // DAAI = calitatea audio a programului ascultat (format 4.2 -> 0..15.75); FW vechi nu-l trimite
+	  state.hdDaai    = newDaai
 	  state.hdSubs    = newSubs
 	  state.hdCodec   = newCodec
+	  state.hdPsMode  = newPsMode
 	  const codecBitrate = { 0: 96, 1: 96, 2: 40, 3: 144, 10: 36, 13: 96 }
 	  state.hdBitrate = codecBitrate[state.hdCodec] || 0
 
@@ -679,14 +807,24 @@ function initSerial() {
 	  // HD tocmai prins -> logo-ul din cache pana vine cel transmis (minute)
 	  if (!wasDigital && newDigital) hdLogos.showCached(state, broadcast, 'acq')
 
+	  // frecventa cu HD -> marcaj pe spectrul FM
+	  // doar dupa 3 s de la tune: statusul digital al statiei anterioare poate sosi
+	  // dupa schimbarea frecventei si ar marca gresit frecventa noua ca HD
+	  if (newDigital && state.mode === 'fm' && Date.now() - (state.fmFreqTs || 0) > 3000 &&
+	      hdServices.noteStation(state.fmFreq, newSubs, state.hdStation && state.hdStation.name)) {
+	    broadcast({ type: 'hdStations', data: hdServices.stationList() })
+	  }
+
 	  broadcast({ type: 'hdStatus', data: {
 		logo:    state.hdLogo,
 		acq:     state.hdAcq,
 		digital: state.hdDigital,
 		audAcq:  state.hdAudAcq,
 		cdnr:    state.hdCdnr,
+		daai:    state.hdDaai,
 		subs:    state.hdSubs,
 		codec:   state.hdCodec,
+		psMode:  state.hdPsMode,
 		bitrate: state.hdBitrate,
 	  }})
 	  return
@@ -723,6 +861,20 @@ function initSerial() {
 		  if (obj.PILOT  !== undefined) state.fmPilot  = obj.PILOT === '1'
 		  if (obj.BLEND  !== undefined) state.fmBlend  = parseInt(obj.BLEND)
 		  if (obj.MULT !== undefined) state.fmMult = parseInt(obj.MULT)
+		  // FW nou: HDLEVEL (0..100) + contoare cumulate de cadre audio HD cu erori.
+		  // Le transformam in erori/secunda pe ultimele ~5 s (AERRS / EERRS).
+		  if (obj.AERR !== undefined) {
+		    const now = Date.now(), a = parseInt(obj.AERR) || 0, e = parseInt(obj.EERR) || 0
+		    const w = hdErrWin
+		    if (w.length && (a < w[w.length - 1].a || e < w[w.length - 1].e)) w.length = 0   // contor resetat (tune / program)
+		    w.push({ t: now, a, e })
+		    while (w.length > 2 && now - w[0].t > 5000) w.shift()
+		    const dt = (now - w[0].t) / 1000
+		    if (dt >= 1) {
+		      obj.AERRS = ((a - w[0].a) / dt).toFixed(1)
+		      obj.EERRS = ((e - w[0].e) / dt).toFixed(1)
+		    }
+		  }
 		  broadcast({ type: 'fmSignal', data: obj })
 		  updateBandscanPoint(parseFloat(obj.SIGNAL))
 		} else {
@@ -757,6 +909,13 @@ function initSerial() {
       }
     }
 
+    // Progres descarcare slideshow (FW: o linie la fiecare 10%) -> bara sub chip-ul SLS
+    if (line.startsWith('$M=SLSRX=')) {
+      const pct = parseInt(line.slice(9)) || 0
+      broadcast({ type: 'slsRx', pct })
+      return
+    }
+
     if (line.startsWith('$M=SLIDESHOW=1,BASE64=')) {
       const buf = line.slice(22).trim()
       state.slideshow = buf
@@ -788,7 +947,7 @@ function initSerial() {
     if (line.startsWith('*SERVICE=')) {
       state.service     = line.slice(9).trim()
       state.serviceType = getServiceType(state.service)
-      saveLastState({ dabService: state.service })
+      saveLastState(lastServicePatch(state.service))
       state.slideshow   = null
       // reset DL+ la schimbarea serviciului (nu doar la schimbarea muxului):
       // altfel raman artist/titlu/statie de la serviciul anterior
@@ -796,9 +955,9 @@ function initSerial() {
       state.dlPlusAcc    = {}
       state.dlPlusToggle = null
       state.dlPlusItemsVisible = true
-      broadcast({ type: 'service', id: state.service, serviceType: state.serviceType })
+      broadcast({ type: 'service', ch: parseInt(state.tune), id: state.service, sid: sidOf(state.service), serviceType: state.serviceType })
       broadcast({ type: 'dlPlus', data: { running: false, toggle: false, objects: [] } })
-      broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
+      broadcast(serviceImageMsg(state.service))   // logo SPI daca exista, altfel imaginea implicita
       return
     }
 
@@ -843,6 +1002,26 @@ function initSerial() {
       return
     }
 
+    // Harti TTN: pachete brute de la FW (HDMAP=1)
+    if (line.startsWith('$HDRAW=')) {
+      hdMaps.onRaw(line)
+      return
+    }
+    if (line.startsWith('$HDPORTSNEW=')) {
+      hdServices.onPortsNew(line)
+      return
+    }
+    if (line.startsWith('$HDMAPPORT=')) {
+      hdMaps.onPort(line)
+      return
+    }
+
+    // Lista de servicii HD (doar cu HDDIAG=1) -> inventar servicii de date pe frecventa
+    if (line.startsWith('$SIGRAW=')) {
+      hdServices.onSigRaw(line, state.fmFreq, state.hdStation && state.hdStation.name)
+      return
+    }
+
     // Numele original al imaginii HD care urmeaza (FW nou)
     if (line.startsWith('$HDNAME=')) {
       hdLogos.noteName(line)
@@ -882,6 +1061,8 @@ function initSerial() {
     if (line.startsWith('$M=')) return
 
 	if (line.startsWith('$EPGRAW=')) {
+		// descarcarea site-ului BWS foloseste aceeasi cale (pe rand cu SPI)
+		if (bwsMod.active()) { bwsMod.onPacket(Buffer.from(line.substring(20), 'hex')); return }
 		if (!epgGrabbing) return
 		const hex = line.substring(8);
 		const segNum  = parseInt(hex.substring(0, 4), 16);
@@ -893,6 +1074,7 @@ function initSerial() {
 		hdr.writeUInt16LE(numSegs, 2);
 		hdr.writeUInt16LE(pktLen,  4);
 		epgBufChunks.push(Buffer.concat([hdr, payload]));
+		epgTrackPacket(payload)
 	}
 
     if (line.startsWith('$L=')) {
@@ -916,6 +1098,9 @@ function initSerial() {
         if (eccVal && eccVal !== '00') state.ensembleEcc = eccVal
       }
       if (servicesPartRaw) {
+        // lista se retrimite de cateva ori dupa acord (pe masura ce vin numele): pastram de la
+        // lista anterioara SID-ul si tipurile UA ($SIDS / $DSUA vin abia dupa $L)
+        const prevList = state.servicesList || []
         state.servicesList = servicesPartRaw.split(';').map(s => {
           const parts = s.split(',')
           const id = parts[0]?.trim()
@@ -928,7 +1113,14 @@ function initSerial() {
             shortName = nameField.slice(pipe + 1).trim() || null
             nameField = nameField.slice(0, pipe).trim()
           }
-          return { id, type, name: nameField, shortName: shortName || nameField }
+          const svc = { id, type, name: nameField, shortName: shortName || nameField }
+          const prev = prevList.find(p => p.id === id && p.type === type)
+          if (prev?.sid) svc.sid = prev.sid
+          if (prev?.ua) svc.ua = prev.ua
+          if (prev?.sub) svc.sub = prev.sub
+          if (prev?.ext) svc.ext = prev.ext
+          if (prev && prev.parent != null && prev.name === svc.name) svc.parent = prev.parent   // vine din $SEC
+          return svc
         }).filter(s => s.id !== undefined && s.name)
       }
       if (state.service && !state.serviceType) {
@@ -936,22 +1128,11 @@ function initSerial() {
       }
       broadcast({ type: 'ensembleInfo', ensemble: state.ensemble, ensembleName: state.ensembleName, ensembleEcc: state.ensembleEcc || null })
       broadcast({ type: 'servicesList', data: state.servicesList })
-      const hasDataService = state.servicesList.some(s => s.type === '3' && s.name.toUpperCase().includes('EPG'))
+      const hasDataService = !!require('./websocket').findEpgService()
       broadcast({ type: 'hasDataService', data: hasDataService })
       onServicesListReady()
 
-// Restore service from lastState if none is active yet
-	  const ls = getLastState()
-	  if (ls.dabService && !state.service && !serviceRestored) {
-	    const exists = state.servicesList.some(s => String(s.id) === String(ls.dabService))
-	    if (exists) {
-		  serviceRestored = true
-		  info(`Restoring service from lastState: ${ls.dabService}`)
-		  port.write(`SERVICE=${ls.dabService}\n`)
-		  broadcast({ type: 'activeService', ch: parseInt(state.tune), id: String(ls.dabService) })
-		  broadcast({ type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') })
-	    }
-	  }
+      tryRestoreService()   // serviciul de pe care am plecat (pornire / revenire din FM)
 
 
       const ch = parseInt(state.tune)
@@ -975,7 +1156,7 @@ function initSerial() {
         }
         const newServices = state.servicesList
           .filter(s => AUDIO_MODES.includes(s.type))
-          .map(s => ({ id: s.id, name: s.name, type: s.type, shortName: s.shortName }))
+          .map(s => ({ id: s.id, name: s.name, type: s.type, shortName: s.shortName, ...(s.sid ? { sid: s.sid } : {}), ...(s.parent != null ? { parent: s.parent } : {}) }))
         if (newServices.length > 0) {
           if (newServices.length >= (state.scanResults[ch].services?.length || 0)) {
             state.scanResults[ch].ensemble   = state.ensembleName
@@ -1001,6 +1182,113 @@ function initSerial() {
         svc.sid = sid.trim().toUpperCase()
         if (svc.name) state.servicesMap[svc.sid] = svc.name
       })
+      // SID in lista salvata a muxului curent (pagina leaga logo-ul SPI de serviciu dupa SID)
+      const chS = parseInt(state.tune)
+      const saved = !isNaN(chS) && state.scanResults[chS]
+      if (saved && Array.isArray(saved.services) && saved.ensembleId === state.ensemble) {
+        let changed = false
+        for (const sv of saved.services) {
+          const cur = (state.servicesList || []).find(x => String(x.id) === String(sv.id) && x.name === sv.name)
+          if (cur?.sid && sv.sid !== cur.sid) { sv.sid = cur.sid; changed = true }
+        }
+        if (changed) {
+          broadcast({ type: 'scanResultsUpdated', data: getScanResultsCompact() })
+          saveScanResults()
+        }
+      }
+      try { require('./websocket').retryPendingService() } catch (e) {}   // serviciul cerut se poate gasi acum dupa SID
+      tryRestoreService()
+      return
+    }
+
+    // SPI din X-PAD-ul postului (logo-uri): grupuri MOT adunate in fundal (xpadspi.js)
+    if (line.startsWith('$XSPI=')) { xpadSpi.push(line.slice(6)); return }
+
+    // Componentele secundare (SCIdS>0) din lista: "$SEC=<index>:<index parinte>;..." (dupa $SIDS)
+    // sub-canalele serviciilor (harta capacitatii muxului):
+    // "$SUB=<idx>:<CU start>,<nr CU>,<kbps>,<protectie>,<tip>,<compID hex>;..."
+    if (line.startsWith('$SUB=')) {
+      let changed = false
+      for (const p of line.slice(5).split(';')) {
+        const [idx, rest] = p.split(':')
+        if (rest === undefined) continue
+        const [start, cu, kbps, prot, mode, comp] = rest.split(',')
+        const svc = (state.servicesList || []).find(s => String(s.id) === String(idx).trim())
+        if (!svc) continue
+        const sub = { start: +start, cu: +cu, kbps: +kbps, prot: +prot, mode: +mode, comp: (comp || '').trim().toUpperCase() }
+        if (!(sub.cu > 0) || sub.start + sub.cu > 864) continue      // necitit / invalid
+        if (JSON.stringify(svc.sub) !== JSON.stringify(sub)) { svc.sub = sub; changed = true }
+      }
+      if (changed) broadcast({ type: 'servicesList', data: state.servicesList })
+      return
+    }
+
+    if (line.startsWith('$SEC=')) {
+      const map = {}
+      for (const p of line.slice(5).split(';')) { const [i, par] = p.split(':'); if (par !== undefined) map[i.trim()] = par.trim() }
+      for (const sv of state.servicesList || []) { if (map[sv.id] !== undefined) sv.parent = map[sv.id]; else delete sv.parent }
+      // si in lista salvata a muxului curent (pagina le arata sub serviciul parinte)
+      const chS = parseInt(state.tune)
+      const saved = !isNaN(chS) && state.scanResults[chS]
+      if (saved && Array.isArray(saved.services) && saved.ensembleId === state.ensemble) {
+        let changed = false
+        for (const sv of saved.services) {
+          const cur = (state.servicesList || []).find(x => String(x.id) === String(sv.id) && x.name === sv.name)
+          const par = cur && cur.parent != null ? cur.parent : undefined
+          if (sv.parent !== par) { if (par === undefined) delete sv.parent; else sv.parent = par; changed = true }
+        }
+        if (changed) { broadcast({ type: 'scanResultsUpdated', data: getScanResultsCompact() }); saveScanResults() }
+      }
+      broadcast({ type: 'servicesList', data: state.servicesList })
+      try { require('./websocket').retryPendingService() } catch (e) {}
+      return
+    }
+
+    // Journaline (stiri text) din X-PAD: un grup de date MSC per linie, decodat in journaline.js
+    if (line.startsWith('$JML=')) {
+      const r = journaline.pushLine(line.slice(5))
+      if (r && r.changed.length) jmlChanged(r.sid, r.changed)
+      return
+    }
+
+    // Tipurile de aplicatie ale serviciilor de date (FIG 0/13, firmware nou, dupa $SIDS):
+    // "$DSUA=0:007;3:002/007" -> svc.ua = ['007']. SPI/EPG = 007 (vezi findEpgService in websocket.js)
+    // detalii per serviciu: "$SVX=<idx>:<PTY>,<ECC hex>,<limba>,<UADATA hex>[/...];..."
+    // (PTY si ECC din 0xC0, limba si primii 2 octeti UADATA din 0xBB) -> harta capacitatii
+    if (line.startsWith('$SVX=')) {
+      let changed = false
+      for (const p of line.slice(5).split(';')) {
+        const [idx, rest] = p.split(':')
+        if (rest === undefined) continue
+        const [pty, ecc, lang, uad] = rest.split(',')
+        const svc = (state.servicesList || []).find(s => String(s.id) === String(idx).trim())
+        if (!svc) continue
+        const ext = { pty: +pty, ecc: (ecc || '').trim().toUpperCase(), lang: +lang,
+                      uad: (uad || '').trim() ? uad.trim().toUpperCase().split('/') : [] }
+        if (JSON.stringify(svc.ext) !== JSON.stringify(ext)) { svc.ext = ext; changed = true }
+      }
+      if (changed) broadcast({ type: 'servicesList', data: state.servicesList })
+      return
+    }
+
+    if (line.startsWith('$DSUA=')) {
+      line.slice(6).split(';').forEach(p => {
+        const [idx, uas] = p.split(':')
+        if (!uas) return
+        const svc = (state.servicesList || []).find(s => String(s.id) === String(idx).trim())
+        if (svc) svc.ua = uas.split('/').map(u => u.trim().toUpperCase().padStart(3, '0'))
+      })
+      // serviciul SPI poate fi altul decat cel ghicit dupa nume (ex. "SPI OS") -> reanunta
+      // clientii si porneste descarcarea automata (la $L nu se stia inca tipul)
+      try {
+        const ws = require('./websocket')
+        ws.maybeStartAutoEpg()
+        bwsMod.maybeStart()          // site BWS (porneste doar daca SPI nu ruleaza / nu urmeaza)
+        broadcast({ type: 'hasDataService', data: !!ws.findEpgService() })
+        broadcast(ws.spiStatusMsg())
+      } catch (e) {}
+      broadcast(jmlStatusMsg())
+      broadcast(bwsMod.statusMsg())
       return
     }
 
@@ -1024,6 +1312,7 @@ function initSerial() {
         }
       }
       broadcast({ type: 'serviceInfo', data: obj })
+      broadcast(jmlStatusMsg())   // chip-ul JML al serviciului curent
       return
     }
 
@@ -1090,6 +1379,9 @@ function initSerial() {
     if (line.startsWith('$D=')) {
       let text = line.slice(3)
       if (text.startsWith('RT=')) text = text.slice(3)
+      // "clear display" de la post (DLS gol, ex. intre piese): pastram ultimul text afisat
+      // pana vine unul nou. La schimbarea serviciului textul se goleste separat.
+      if (!text.trim() && state.dynamicLabel) return
       state.dynamicLabel = text.trim()
       broadcast({ type: 'dynamicLabel', data: state.dynamicLabel })
       return
@@ -1109,36 +1401,267 @@ function getPort() { return port }
 let epgPrevService = null
 let epgGrabServiceId = null
 
-function startEpgGrab(serviceId, serviceName, prevService) {
+// ── Progresul caruselului MOT (live, in timpul grab-ului) ────────────────────
+// Directorul MOT (data group tip 6, repetat des) listeaza toate obiectele din carusel
+// (TID + dimensiune) si perioada caruselului. Un obiect (tip 4) e complet cand are
+// segmentele 0..ultimul (flag "last"). Grab-ul e gata cand toate obiectele din director
+// sunt complete -> websocket.onEpgCarouselEnd('complete'). Dupa 3 rotatii fara sa fie
+// complet (receptie slaba) -> onEpgCarouselEnd('incomplete').
+//
+// Inventar: la final se pastreaza lista caruselului (nume + dimensiune + tip). La urmatoarea
+// descarcare pe acelasi mux (known = inventarul vechi) se asteapta DOAR obiectele noi/schimbate;
+// daca nu e nimic nou -> onEpgCarouselEnd('unchanged') imediat dupa director (~15-20 s).
+let epgTrk = null
+function epgTrackReset(known = null) {
+  epgTrk = { dirTid: null, dirSegs: new Map(), dirLast: -1, dirParsedTid: null, entries: null, needed: null,
+             known: known && known.length ? new Set(known.map(o => `${o.name}|${o.size}`)) : null,
+             periodMs: 0, bodies: new Map(), done: 0, total: 0, t0: Date.now(), lastGain: Date.now(), ended: false }
+}
+
+// ── Descarcare incompleta pastrata pe disc (data/epg/partial/<EID>.bin + .json) ──
+// Pachetele unei descarcari neterminate (timeout, retune) se pastreaza; la urmatoarea vizita
+// pe mux se incarca inapoi daca directorul caruselului e acelasi (acelasi TID) si se asteapta
+// doar ce lipseste. Format .bin: [lungime uint32 LE][bucata] repetat (bucata = ca in epgBufChunks).
+const EPG_PARTIAL_DIR = './data/epg/partial'
+const EPG_PARTIAL_MAX = 6 * 1024 * 1024
+let epgPreload = null          // { dirTid, chunks } pentru grab-ul curent
+let epgGrabEid = null, epgGrabEcc = null
+function epgPartialPaths(eid) {
+  const k = String(eid || '').toUpperCase().replace(/[^0-9A-F]/g, '')
+  return k ? { bin: `${EPG_PARTIAL_DIR}/${k}.bin`, meta: `${EPG_PARTIAL_DIR}/${k}.json` } : null
+}
+function epgPartialLoad(eid) {
+  const p = epgPartialPaths(eid)
+  if (!p) return null
+  try {
+    const meta = JSON.parse(fs.readFileSync(p.meta, 'utf8'))
+    const buf = fs.readFileSync(p.bin)
+    const chunks = []
+    for (let o = 0; o + 4 <= buf.length;) {
+      const n = buf.readUInt32LE(o); o += 4
+      if (o + n > buf.length) break
+      chunks.push(buf.subarray(o, o + n)); o += n
+    }
+    return chunks.length ? { dirTid: meta.dirTid, chunks, done: meta.done, total: meta.total } : null
+  } catch (e) { return null }
+}
+function epgPartialSave(eid, dirTid, chunks, done, total) {
+  const p = epgPartialPaths(eid)
+  if (!p || dirTid == null || !chunks.length) return
+  try {
+    const parts = []
+    let size = 0
+    for (const c of chunks) {
+      if (size + c.length + 4 > EPG_PARTIAL_MAX) break
+      const h = Buffer.alloc(4); h.writeUInt32LE(c.length)
+      parts.push(h, c); size += c.length + 4
+    }
+    fs.mkdirSync(EPG_PARTIAL_DIR, { recursive: true })
+    fs.writeFileSync(p.bin, Buffer.concat(parts))
+    fs.writeFileSync(p.meta, JSON.stringify({ dirTid, done, total, ts: Date.now() }))
+    info(`EPG partial download kept for mux ${String(eid).toUpperCase()}: ${done}/${total} objects, ${chunks.length} packets`)
+  } catch (e) {}
+}
+function epgPartialDelete(eid) {
+  const p = epgPartialPaths(eid)
+  if (!p) return
+  try { fs.unlinkSync(p.bin) } catch (e) {}
+  try { fs.unlinkSync(p.meta) } catch (e) {}
+}
+// corpurile (tip 4) dintr-un pachet -> in tracker (fara directoare, fara progres)
+function epgTrackBody(t, pkt) {
+  if (pkt.length < 4) return
+  const b0 = pkt[0]
+  if ((b0 & 0x0f) !== 4) return
+  let q = 2 + ((b0 & 0x80) ? 2 : 0), seg = 0, last = true
+  if (b0 & 0x20) { last = (pkt[q] & 0x80) !== 0; seg = ((pkt[q] & 0x7f) << 8) | pkt[q + 1]; q += 2 }
+  let tid = null
+  if (b0 & 0x10) { const u = pkt[q++]; if (u & 0x10) tid = (pkt[q] << 8) | pkt[q + 1]; q += u & 0x0f }
+  if (tid === null) return
+  let b = t.bodies.get(tid)
+  if (!b) t.bodies.set(tid, b = { segs: new Set(), last: -1 })
+  b.segs.add(seg)
+  if (last) b.last = seg
+}
+// obiectele care trebuie asteptate: toate, sau (cu inventar) doar cele noi / schimbate
+function epgNeeded(t) {
+  if (!t.known) return new Set(t.entries.keys())
+  const need = new Set()
+  for (const [tid, e] of t.entries) if (!t.known.has(`${e.name}|${e.size}`)) need.add(tid)
+  // logo nou -> si fisierul SI (leaga logo-ul de post); e mic
+  if ([...need].some(tid => t.entries.get(tid).kind === 'img'))
+    for (const [tid, e] of t.entries) if (e.kind === 'si') need.add(tid)
+  return need
+}
+function epgParseMotDir(dir) {
+  if (dir.length < 13) return null
+  const nobj = dir.readUInt16BE(4)
+  const periodMs = ((dir[6] << 16) | (dir[7] << 8) | dir[8]) * 100   // zecimi de secunda
+  let d = 13 + dir.readUInt16BE(11)                                   // sare peste extensia directorului
+  const entries = new Map()
+  for (let i = 0; i < nobj && d + 9 <= dir.length; i++) {
+    const tid = dir.readUInt16BE(d); d += 2
+    const h = dir.slice(d)
+    const hdrSize = ((h[3] & 0x0f) << 9) | (h[4] << 1) | (h[5] >> 7)
+    if (hdrSize < 7) break
+    const ctype = (h[5] >> 1) & 0x3f, cst = ((h[5] & 1) << 8) | h[6]
+    // numele (parametrul ContentName 0x0C, primul octet = setul de caractere)
+    let name = '', x = 7
+    while (x < hdrSize && x < h.length) {
+      const pli = h[x] >> 6, pid = h[x] & 0x3f; x++
+      let len = pli === 0 ? 0 : pli === 1 ? 1 : pli === 2 ? 4 : 0
+      if (pli === 3) { if (h[x] & 0x80) { len = ((h[x] & 0x7f) << 8) | h[x + 1]; x += 2 } else { len = h[x] & 0x7f; x++ } }
+      if (pid === 0x0c && len > 1) name = h.slice(x + 1, x + len).toString('latin1')
+      x += len
+    }
+    // tip: 7/1 = SPI program (PI), 7/0 = SPI servicii (SI), 7/2 = SPI grupuri (GI), 2/x = imagine
+    const kind = ctype === 7 ? (cst === 1 ? 'pi' : cst === 2 ? 'gi' : 'si') : ctype === 2 ? 'img' : 'other'
+    entries.set(tid, { size: h.readUInt32BE(0) >>> 4, kind, name })
+    d += hdrSize
+  }
+  return { entries, periodMs }
+}
+// numara pe tipuri: { pi:{done,total}, si:{...}, gi:{...}, img:{...}, other:{...} }
+// only = doar obiectele de asteptat (progresul); fara = tot caruselul (continutul)
+function epgKinds(t, only = null) {
+  const k = {}
+  for (const [tid, e] of t.entries) {
+    if (only && !only.has(tid)) continue
+    const c = k[e.kind] || (k[e.kind] = { done: 0, total: 0 })
+    c.total++
+    // primit acum, sau deja avut de la descarcarea anterioara (in manifest -> nu e in "needed")
+    const b = t.bodies.get(tid)
+    if ((b && b.last >= 0 && b.segs.size >= b.last + 1) || (t.needed && !t.needed.has(tid))) c.done++
+  }
+  return k
+}
+function epgTrackPacket(pkt) {
+  const t = epgTrk
+  if (!t || t.ended || pkt.length < 4) return
+  const b0 = pkt[0], dg = b0 & 0x0f
+  let q = 2 + ((b0 & 0x80) ? 2 : 0), seg = 0, last = true
+  if (b0 & 0x20) { last = (pkt[q] & 0x80) !== 0; seg = ((pkt[q] & 0x7f) << 8) | pkt[q + 1]; q += 2 }
+  let tid = null
+  if (b0 & 0x10) { const u = pkt[q++]; if (u & 0x10) tid = (pkt[q] << 8) | pkt[q + 1]; q += u & 0x0f }
+  if (tid === null || q + 2 > pkt.length) return
+  const size = ((pkt[q] & 0x1f) << 8) | pkt[q + 1]
+  if (dg === 6) {
+    if (t.dirTid !== tid) { t.dirTid = tid; t.dirSegs = new Map(); t.dirLast = -1 }   // director nou / versiune noua
+    t.dirSegs.set(seg, pkt.slice(q + 2, q + 2 + size))
+    if (last) t.dirLast = seg
+    if (t.dirParsedTid !== tid && t.dirLast >= 0 && t.dirSegs.size === t.dirLast + 1) {
+      const dir = Buffer.concat([...t.dirSegs].sort((a, b) => a[0] - b[0]).map(x => x[1]))
+      const r = epgParseMotDir(dir)
+      if (r && r.entries.size) {
+        t.dirParsedTid = tid; t.entries = r.entries; t.periodMs = r.periodMs
+        t.needed = epgNeeded(t)
+        // descarcarea incompleta de data trecuta: acelasi carusel -> se reia de unde a ramas
+        if (epgPreload) {
+          const pre = epgPreload
+          epgPreload = null
+          if (pre.dirTid === tid) {
+            for (const c of pre.chunks) epgTrackBody(t, c.subarray(6))
+            epgBufChunks.unshift(...pre.chunks)
+            info(`EPG partial download resumed: ${pre.chunks.length} packets from the previous visit (${pre.done}/${pre.total} objects)`)
+          } else info('EPG carousel changed since the previous partial download — starting over')
+        }
+        const n = kd => [...r.entries.values()].filter(e => e.kind === kd).length
+        info(`EPG carousel: ${r.entries.size} objects (programme ${n('pi')}, service info ${n('si')}, groups ${n('gi')}, images ${n('img')}, other ${n('other')}), period ${Math.round(r.periodMs / 1000)}s` +
+             (t.known ? ` — new/changed: ${t.needed.size}` : ''))
+        t.total = -1   // forteaza retrimiterea progresului (cu tipurile)
+        if (t.needed.size === 0) {
+          t.ended = true; t.total = 0
+          info('EPG carousel unchanged since last download — nothing to fetch')
+          setImmediate(() => require('./websocket').onEpgCarouselEnd('unchanged'))
+          return
+        }
+      }
+    }
+  } else if (dg === 4) {
+    let b = t.bodies.get(tid)
+    if (!b) t.bodies.set(tid, b = { segs: new Set(), last: -1 })
+    // segment nou dintr-un obiect asteptat = progres (la carusele lente o imagine mare
+    // poate dura mai mult de 5 min; fara asta grab-ul se oprea desi inca veneau date)
+    if (!b.segs.has(seg) && (!t.needed || t.needed.has(tid))) t.lastGain = Date.now()
+    b.segs.add(seg)
+    if (last) b.last = seg
+  } else return
+  if (!t.entries || !t.needed) return
+  let done = 0
+  for (const tidE of t.needed) {
+    const b = t.bodies.get(tidE)
+    if (b && b.last >= 0 && b.segs.size >= b.last + 1) done++
+  }
+  if (done !== t.done || t.needed.size !== t.total) {
+    if (done > t.done || t.total <= 0) t.lastGain = Date.now()
+    t.done = done; t.total = t.needed.size
+    broadcast({ type: 'epgProgress', active: true, done, total: t.total, kinds: epgKinds(t, t.needed) })
+  }
+  if (done === t.total) {
+    t.ended = true
+    info(`EPG carousel complete: ${done}/${t.total} in ${Math.round((Date.now() - t.t0) / 1000)}s`)
+    setImmediate(() => require('./websocket').onEpgCarouselEnd('complete'))
+  } else if (t.periodMs && Date.now() - t.t0 > Math.max(180000, 3 * t.periodMs)) {
+    t.ended = true
+    info(`EPG carousel incomplete after 3 rotations: ${done}/${t.total}`)
+    setImmediate(() => require('./websocket').onEpgCarouselEnd('incomplete'))
+  }
+}
+function getEpgProgress() {
+  const t = epgTrk
+  if (!t) return { done: 0, total: 0, complete: false, unchanged: false, kinds: null, manifest: null }
+  const unchanged = !!(t.needed && t.needed.size === 0)
+  return { done: t.done, total: Math.max(0, t.total), unchanged, t0: t.t0, lastGain: t.lastGain,
+           complete: unchanged || (t.total > 0 && t.done === t.total),
+           kinds: t.entries ? epgKinds(t) : null,   // continutul intregului carusel
+           manifest: t.entries ? [...t.entries.values()].map(e => ({ name: e.name, size: e.size, kind: e.kind })) : null }
+}
+
+function startEpgGrab(serviceId, serviceName, prevService, known = null) {
   if (epgGrabbing) stopEpgGrab()
   epgPrevService = prevService || null
   epgGrabServiceId = serviceId || null
   epgBufChunks = []
   epgGrabbing = true
-  info(`EPG grab started for service ${serviceId} (${serviceName})`)
+  epgTrackReset(known)
+  epgGrabEid = state.ensemble || null
+  epgGrabEcc = state.ensembleEcc || null
+  epgPreload = epgPartialLoad(epgGrabEid)
+  info(`EPG grab started for service ${serviceId} (${serviceName})` +
+       (epgPreload ? ` — partial download from a previous visit available (${epgPreload.done}/${epgPreload.total})` : ''))
 }
 
 function stopEpgGrab() {
   if (!epgGrabbing) return
   epgGrabbing = false
+  const t = epgTrk
+  const unchanged = !!(t && t.needed && t.needed.size === 0)
+  const complete = unchanged || !!(t && t.total > 0 && t.done === t.total)
+  epgTrk = null
+  epgPreload = null
+  broadcast({ type: 'epgProgress', active: false })
   const chunks = epgBufChunks
   epgBufChunks = []
+  const eidG = epgGrabEid, eccG = epgGrabEcc
+  // complet -> descarcarea partiala veche nu mai trebuie; incomplet -> se pastreaza pentru data viitoare
+  if (complete) epgPartialDelete(eidG)
+  else if (t && t.dirParsedTid != null && chunks.length) epgPartialSave(eidG, t.dirParsedTid, chunks, t.done, Math.max(0, t.total))
   info(`EPG grab stopped: ${chunks.length} packets received`)
-  if (chunks.length === 0) return
+  if (chunks.length === 0 || unchanged) return   // nimic nou de procesat
   // Ruleaza parserul async
   setImmediate(() => {
     try {
       const { parseEpgPacketsFull } = require('./epg-parser')
       const { broadcast } = require('./websocket')
       const buffer = Buffer.concat(chunks)
-      // Salveaza buffer-ul EPG brut pt analiza, daca EPG_SAVE_RAW=true
-      if (EPG_SAVE_RAW) {
+      // Salveaza buffer-ul EPG brut pt analiza, daca e activ in setup (epgRaw.enabled)
+      if (epgSaveRaw()) {
         try {
           const fsRaw = require('fs')
           const pathRaw = require('path')
           const rawDir = pathRaw.resolve('./data/epg/raw')
           fsRaw.mkdirSync(rawDir, { recursive: true })
-          const eidTag = (state.ensemble || 'unknown').toLowerCase()
+          const eidTag = (eidG || state.ensemble || 'unknown').toLowerCase()
           const svcTag = (epgGrabServiceId || 'svc').toString().replace(/[^\w.-]/g, '')
           const stamp = new Date().toISOString().replace(/[:.]/g, '-')
           const fname = `epg_${eidTag}_${svcTag}_${stamp}.bin`
@@ -1149,8 +1672,9 @@ function stopEpgGrab() {
         }
       }
       // ECC real din firmware daca e disponibil, altfel dedus din EID (fallback)
-      const ecc = (state.ensembleEcc || (state.ensemble || '').slice(0, 2) || '00').toLowerCase()
-      const eid = (state.ensemble || '').toLowerCase()
+      // muxul pe care s-a facut descarcarea (la "mux changed" state.ensemble e deja altul)
+      const ecc = (eccG || state.ensembleEcc || (eidG || '').slice(0, 2) || '00').toLowerCase()
+      const eid = (eidG || state.ensemble || '').toLowerCase()
       const { xmlFiles, logos } = parseEpgPacketsFull(buffer, { ecc, eid })
       const fs2 = require('fs')
       const path2 = require('path')
@@ -1169,7 +1693,13 @@ function stopEpgGrab() {
         fs2.writeFileSync(path2.join(targetDir, filename), data)
       }
       info(`EPG parsed: ${xmlFiles.length} XML, ${logos.length} logos`)
+      // logo-urile SPI au prioritate: cele luate prin RadioDNS pentru aceleasi posturi se sterg
+      try { require('./radiodns').onSpiLogosSaved(logos.map(l => l.filename)) } catch (e) {}
       broadcast({ type: 'epgGrabStatus', status: 'done', xmlCount: xmlFiles.length, logoCount: logos.length })
+      // dupa SPI: RadioDNS pentru posturile care tot n-au logo
+      try { require('./websocket').maybeRadioDns(true) } catch (e) {}
+      // fisierele XML abia acum exista -> butonul EPG poate aparea
+      try { broadcast(require('./websocket').spiStatusMsg()) } catch (e) {}
     } catch(e) {
       const { warn } = require('./logger')
       warn(`EPG parse error: ${e.message}`)
@@ -1187,4 +1717,33 @@ function getEpgPrevService() {
 
 function setAwaitingTune(val) { _awaitingTune = val }
 
-module.exports = { initSerial, resetMuxState, getPort, startEpgGrab, stopEpgGrab, getEpgGrabFile, getEpgPrevService, getEpgBufSize: () => epgBufChunks.length, logSerial, setAwaitingTune }
+// ── Journaline: starea pentru chip-ul JML al serviciului curent ──────────────
+const jmlPending = new Map()   // sid -> Set(id) schimbate, trimise grupat (max 1/s)
+let jmlTimer = null
+function jmlCurrentSid() {
+  const sid = state.serviceInfo && state.serviceInfo.SID
+  return sid ? journaline.normSid(sid) : null
+}
+function jmlStatusMsg() {
+  const sid = state.mode === 'dab' ? jmlCurrentSid() : null
+  const svc = sid && (state.servicesList || []).find(s => s.sid && journaline.normSid(s.sid) === sid)
+  const ua = !!(svc && Array.isArray(svc.ua) && svc.ua.includes('44A'))
+  const count = sid ? journaline.count(sid) : 0
+  return { type: 'jmlStatus', sid, available: ua || count > 0, count }
+}
+function jmlChanged(sid, ids) {
+  if (!jmlPending.has(sid)) jmlPending.set(sid, new Set())
+  for (const id of ids) jmlPending.get(sid).add(id)
+  if (jmlTimer) return
+  jmlTimer = setTimeout(() => {
+    jmlTimer = null
+    const cur = jmlCurrentSid()
+    for (const [s, set] of jmlPending) {
+      if (s !== cur) continue                      // doar serviciul ascultat intereseaza pagina
+      broadcast({ ...jmlStatusMsg(), changed: [...set] })
+    }
+    jmlPending.clear()
+  }, 1000)
+}
+
+module.exports = { sidOf, armServiceRestore, lastServicePatch, jmlStatusMsg, initSerial, resetMuxState, getPort, serviceImageMsg, startEpgGrab, stopEpgGrab, getEpgProgress, getEpgGrabFile, getEpgPrevService, getEpgBufSize: () => epgBufChunks.length, logSerial, setAwaitingTune }

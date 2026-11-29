@@ -123,7 +123,7 @@ function handleDbgLine(line) {
     if (m && acq && acq.tuned && acq.onLock) acq.onLock(parseInt(m[1]), parseInt(m[2]))
   }
   else if (line.startsWith('$DBG T+')) lastSig = line.slice(5)
-  else if (line.startsWith('$DBG FOFF ') || line.startsWith('$DBG CTUN=')) {
+  else if (line.startsWith('$DBG FOFF ') || line.startsWith('$DBG CTUN=') || line.startsWith('$DBG AGCRAW')) {
     lastMisc.unshift(new Date().toLocaleTimeString() + '  ' + line.slice(5))
     if (lastMisc.length > 12) lastMisc.pop()
   }
@@ -240,6 +240,14 @@ function handleCalLine(line) {
   if (m && run) run.points.push([parseInt(m[1]), parseInt(m[2])])
 }
 
+// Tema (culoarea de accent) din config, ca la /setup
+function uiTheme() {
+  try {
+    const t = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../config.json'), 'utf8')).ui?.theme
+    return /^[a-z0-9_-]+$/i.test(t || '') ? t : 'cyan'
+  } catch (e) { return 'cyan' }
+}
+
 function registerAntcal(app, requireAuth, express) {
   app.get('/setup/antcal/status', requireAuth, (req, res) => res.json(status()))
 
@@ -313,15 +321,23 @@ function registerAntcal(app, requireAuth, express) {
     res.json({ ok: true })
   })
 
-  app.get('/setup/antcal', requireAuth, (req, res) => res.type('html').send(PAGE))
+  app.get('/setup/antcal', requireAuth, (req, res) => res.type('html').send(PAGE.replace('__UI_THEME__', uiTheme())))
 }
 
 const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DAB front-end calibration</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script src="/js/themes.js"></script>
+<script>
+  // aceeasi culoare ca /setup: tema aleasa in browser, altfel cea din config
+  let _t = null
+  try { _t = localStorage.getItem('ui_theme') } catch (e) {}
+  applyThemeVarsOnly(_t || '__UI_THEME__')
+</script>
 <style>
-  :root { --bg:#0b1118; --panel:#111a24; --line:#22303f; --text:#d7e0ea; --dim:#8296aa; --acc:#f5c518; --ok:#3ecf8e; --bad:#ff6b6b; }
+  :root { --bg:#080e14; --panel:#0d1821; --line:#1a2d42; --text:#c8dce8; --dim:#8aa0b4; --accent:#00d2ff; --acc:var(--accent); --ok:#3ecf8e; --bad:#ff6b6b; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   main { max-width:860px; margin:0 auto; padding:24px 16px 48px; }

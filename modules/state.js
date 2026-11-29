@@ -66,6 +66,8 @@ const state = {
   hdDigital:   false,
   hdAudAcq:    false,
   hdCdnr:      0,
+  hdDaai:      null,
+  hdPsMode:    0,
   hdSubs:      0,
   hdTitle:     '',
   hdArtist:    '',

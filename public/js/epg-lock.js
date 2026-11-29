@@ -1,5 +1,5 @@
 // epg-lock.js — blocarea UI in timpul EPG grab + vizibilitatea butonului EPG
-// Variabila globala (in main.js): epgGrabbing, currentMode, hasDataService
+// Variabila globala (in main.js): epgGrabbing, currentMode, hasDataService, epgDataAvailable
 // Se apeleaza din: handleMessage (epgGrabStatus), setMode, scan handlers
 
 function applyEpgLockUI() {
@@ -8,13 +8,13 @@ function applyEpgLockUI() {
   const epgBtn = document.getElementById('epgBtn')
   if (fmBtn) {
     fmBtn.disabled = epgGrabbing
-    if (epgGrabbing) fmBtn.textContent = 'EPG Grab in progress...'
-    else if (fmBtn.textContent === 'EPG Grab in progress...') fmBtn.textContent = 'Scan'
+    if (epgGrabbing) { fmBtn.textContent = t('epg_grab_in_progress'); fmBtn.dataset.epgLock = '1' }
+    else if (fmBtn.dataset.epgLock) { fmBtn.textContent = t('scan'); delete fmBtn.dataset.epgLock }
   }
   if (dabBtn) {
     dabBtn.disabled = epgGrabbing
-    if (epgGrabbing) dabBtn.textContent = 'EPG Grab in progress...'
-    else if (dabBtn.textContent === 'EPG Grab in progress...') dabBtn.textContent = 'Scan'
+    if (epgGrabbing) { dabBtn.textContent = t('epg_grab_in_progress'); dabBtn.dataset.epgLock = '1' }
+    else if (dabBtn.dataset.epgLock) { dabBtn.textContent = t('scan'); delete dabBtn.dataset.epgLock }
   }
   if (epgBtn) epgBtn.disabled = epgGrabbing
   // butoanele de tune DAB (sageti + dropdown) — blocate vizual in timpul grab
@@ -61,7 +61,8 @@ function applyFmScanLockUI(locked) {
 function updateEpgBtn() {
   const epgBtn = document.getElementById('epgBtn')
   if (!epgBtn) return
-  const visible = currentMode === 'dab' && hasDataService
+  // doar daca muxul are si program EPG descarcat (XML); un serviciu doar cu logo-uri nu ajunge
+  const visible = currentMode === 'dab' && hasDataService && (typeof epgDataAvailable === 'undefined' || epgDataAvailable)
   epgBtn.style.display = visible ? '' : 'none'
   if (epgGrabbing) epgBtn.disabled = true // nu reactiva in timpul grab-ului
 }

@@ -11,11 +11,14 @@ let hdLastStatus = null
 // Garda cross-mux: returneaza true daca mesajul 'service'/'activeService' cu id-ul
 // dat trebuie IGNORAT (e rezidual de pe muxul vechi, cat timp asteptam tinta).
 // Cand ajunge tinta sau expira (8s), ridica garda si lasa mesajul sa treaca.
-function shouldIgnoreStaleService(id) {
+// Tinta se recunoaste si dupa SID: serverul poate alege alt index decat cel cerut
+// (indexul din lista salvata nu mai corespunde cu lista firmware-ului).
+function shouldIgnoreStaleService(id, sid) {
   const pt = window._pendingSvcTarget
   if (!pt) return false
   if (Date.now() - pt.ts > 8000) { window._pendingSvcTarget = null; return false }
-  if (String(id) !== pt.id) return true
+  const sidHit = pt.sid && sid && String(sid).toUpperCase() === String(pt.sid).toUpperCase()
+  if (String(id) !== pt.id && !sidHit) return true
   window._pendingSvcTarget = null
   return false
 }
@@ -74,11 +77,14 @@ function buildDlPlusHtml() {
   }
   let html = ''
   if (_dlPlusData.running !== undefined || _dlPlusData.toggle !== undefined) {
-    html += `<div style="font-size:10px;color:var(--text-dim);margin-bottom:10px;letter-spacing:1px;">` +
-            `ITEM ${_dlPlusData.running ? 'RUNNING' : 'STOPPED'}</div>`
+    html += `<div class="dlp-state">ITEM ${_dlPlusData.running ? 'RUNNING' : 'STOPPED'}</div>`
   }
+  const seen = new Set()   // ex. STATIONNAME.SHORT si .LONG cu acelasi text -> un singur rand "Station"
   for (const o of _dlPlusData.objects) {
     const label = DLP_LABELS[o.type] || o.type
+    const key = label + '|' + String(o.text).trim()
+    if (seen.has(key)) continue
+    seen.add(key)
     const val = linkify(o.text, o.type)
     html += `<div class="dlp-row"><span class="dlp-key">${escapeHtml(label)}</span><span class="dlp-val">${val}</span></div>`
   }
@@ -96,20 +102,303 @@ function openDlPlusModal() {
   if (overlay) { overlay.style.display = 'flex'; refreshDlPlusModal(); return }
   overlay = document.createElement('div')
   overlay.id = 'dlpModalOverlay'
-  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:9999;'
+  // doar structura inline; aspectul (fundal, chenar, fonturi) vine din skin: #dlpModalOverlay, #dlpModalBox, .dlp-head, #dlpCloseBtn
+  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;z-index:9999;'
   overlay.onclick = (ev) => { if (ev.target === overlay) overlay.style.display = 'none' }
   const box = document.createElement('div')
-  box.style.cssText = 'background:var(--panel,#0d1722);border:1px solid var(--accent);border-radius:8px;max-width:520px;width:92%;max-height:82vh;overflow:auto;padding:22px 24px;box-shadow:0 0 40px rgba(var(--accent-rgb),0.15);'
-  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+  box.id = 'dlpModalBox'
+  box.style.cssText = 'max-width:520px;width:92%;max-height:82vh;overflow:auto;'
+  box.innerHTML = `<div class="dlp-head" style="display:flex;justify-content:space-between;align-items:center;">
       <div class="panel-title" style="margin:0;">DL+ — Structured Metadata</div>
-      <button onclick="document.getElementById('dlpModalOverlay').style.display='none'"
-        style="background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:4px;cursor:pointer;padding:4px 10px;font-size:14px;">✕</button>
+      <button id="dlpCloseBtn" onclick="document.getElementById('dlpModalOverlay').style.display='none'">✕</button>
     </div>
     <div id="dlpModalBody"></div>`
   overlay.appendChild(box)
   document.body.appendChild(overlay)
   refreshDlPlusModal()
 }
+
+// ── Journaline (stiri text din X-PAD, ETSI TS 102 979) ──────────────────────
+// Serverul decodeaza obiectele (modules/journaline.js); pagina le ia toate prin /jml/<sid>.json
+// si navigheaza intre ele: meniu -> mesaj, cu Inapoi. Chip-ul JML: vizibil daca serviciul
+// are Journaline, aprins cand exista deja pagini primite.
+let jmlState = null, jmlData = null, jmlStack = [], jmlLoading = false
+
+function renderJmlChip() {
+  const chip = document.getElementById('chipJml')
+  if (!chip) return
+  chip.style.display = (jmlState && jmlState.available) ? '' : 'none'
+  const n = jmlState ? jmlState.count : 0
+  chip.classList.toggle('active', n > 0)
+  chip.title = 'Journaline: text news from the station\n' + (n ? `${n} pages received` : 'Waiting for pages…')
+}
+function resetJml() {
+  jmlState = null; jmlData = null; jmlStack = []
+  renderJmlChip()
+  const ov = document.getElementById('jmlModalOverlay')
+  if (ov) ov.style.display = 'none'
+}
+function jmlOpen() { const ov = document.getElementById('jmlModalOverlay'); return !!(ov && ov.style.display !== 'none') }
+
+function jmlFetch() {
+  if (!jmlState || !jmlState.sid || jmlLoading) return
+  jmlLoading = true
+  fetch('/jml/' + jmlState.sid + '.json').then(r => r.json()).then(d => {
+    jmlData = d
+    if (!jmlStack.length) jmlStack = [jmlEntry()]
+    renderJmlModal()
+  }).catch(() => {}).finally(() => { jmlLoading = false })
+}
+// pagina de start: obiectul 0 (radacina); daca nu a venit inca, primul meniu primit
+function jmlEntry() {
+  const o = jmlData && jmlData.objects
+  if (!o) return 0
+  if (o[0]) return 0
+  const menus = Object.values(o).filter(x => x.type === 'menu').sort((a, b) => a.id - b.id)
+  return menus.length ? menus[0].id : 0
+}
+function jmlGo(id) { jmlStack.push(id); renderJmlModal(); document.getElementById('jmlModalBody')?.scrollTo(0, 0) }
+function jmlBack() { if (jmlStack.length > 1) { jmlStack.pop(); renderJmlModal() } }
+
+function renderJmlModal() {
+  const body = document.getElementById('jmlModalBody')
+  const back = document.getElementById('jmlBackBtn')
+  if (!body) return
+  if (back) back.style.visibility = jmlStack.length > 1 ? 'visible' : 'hidden'
+  const objs = (jmlData && jmlData.objects) || {}
+  const id = jmlStack[jmlStack.length - 1]
+  const o = objs[id]
+  if (!o) {
+    body.innerHTML = `<div class="jml-empty">${Object.keys(objs).length ? 'This page has not been received yet…' : 'Waiting for pages…'}</div>`
+    return
+  }
+  const txt = t => escapeHtml(t).replace(/\n/g, '<br>')
+  let html = o.title ? `<div class="jml-title">${escapeHtml(o.title)}</div>` : ''
+  for (const it of o.items) {
+    if (it.link !== undefined) {
+      const have = !!objs[it.link]
+      html += `<div class="jml-item${have ? '' : ' jml-missing'}" ${have ? `onclick="jmlGo(${it.link})"` : 'title="Not received yet"'}>` +
+              `<span>${escapeHtml(it.text)}</span><span class="jml-arrow">›</span></div>`
+    } else if (it.cells) {
+      html += `<div class="jml-row">${it.cells.map(c => `<span>${txt(c)}</span>`).join('')}</div>`
+    } else html += `<div class="jml-text">${txt(it.text)}</div>`
+  }
+  if (o.links && o.links.length) {
+    html += '<div class="jml-links">'
+    for (const l of o.links) {
+      const label = escapeHtml(l.label || l.address || 'More')
+      if (l.kind === 'object') { if (objs[l.target]) html += `<a href="#" onclick="jmlGo(${l.target});return false;">${label}</a>` }
+      else if (l.kind === 'url') html += `<a href="${escapeHtml(/^https?:\/\//i.test(l.address) ? l.address : 'https://' + l.address)}" target="_blank" rel="noopener">${label}</a>`
+      else if (l.kind === 'phone') html += `<a href="tel:${escapeHtml(l.address.replace(/[^\d+]/g, ''))}">${label}${l.label ? ' · ' + escapeHtml(l.address) : ''}</a>`
+    }
+    html += '</div>'
+  }
+  body.innerHTML = html || '<div class="jml-empty">Empty page</div>'
+}
+
+function openJmlModal() {
+  if (!jmlState || !jmlState.count) return   // nimic primit inca
+  let overlay = document.getElementById('jmlModalOverlay')
+  if (!overlay) {
+    overlay = document.createElement('div')
+    overlay.id = 'jmlModalOverlay'
+    // structura inline (ca la DL+); aspectul vine din skin: #jmlModalOverlay, #jmlModalBox, .jml-*
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;z-index:9999;'
+    overlay.onclick = (ev) => { if (ev.target === overlay) overlay.style.display = 'none' }
+    const box = document.createElement('div')
+    box.id = 'jmlModalBox'
+    box.style.cssText = 'max-width:600px;width:92%;max-height:84vh;display:flex;flex-direction:column;'
+    box.innerHTML = `<div class="jml-head" style="display:flex;align-items:center;gap:8px;">
+        <button id="jmlBackBtn" onclick="jmlBack()" title="Back">‹</button>
+        <div class="panel-title" style="margin:0;flex:1;">Journaline</div>
+        <button id="jmlCloseBtn" onclick="document.getElementById('jmlModalOverlay').style.display='none'">✕</button>
+      </div>
+      <div id="jmlModalBody" style="overflow:auto;min-height:0;"></div>`
+    overlay.appendChild(box)
+    document.body.appendChild(overlay)
+  }
+  overlay.style.display = 'flex'
+  jmlStack = []
+  jmlFetch()
+}
+
+// ── BWS (Broadcast Website): mini-site-ul muxului, descarcat automat de server ─
+// Chip-ul WEB: vizibil daca muxul are un serviciu BWS; bara = progresul descarcarii;
+// aprins cand site-ul e salvat. Click -> fereastra cu site-ul (fara scripturi).
+let bwsState = null
+function renderBwsChip() {
+  const chip = document.getElementById('chipBws')
+  if (!chip) return
+  const s = bwsState
+  chip.style.display = (s && s.available) ? '' : 'none'
+  if (!s || !s.available) return
+  chip.classList.toggle('loading', !!s.loading)
+  chip.classList.toggle('active', !!(s.have || s.loading))
+  if (s.loading) chip.style.setProperty('--sls-pct', Math.max(4, s.total ? Math.round(s.done / s.total * 100) : 0) + '%')
+  else chip.style.removeProperty('--sls-pct')
+  const base = `Broadcast Website: ${s.name || 'website'}`
+  chip.title = base + '\n' + (s.loading ? `Downloading${s.total ? `: ${s.done} of ${s.total} files` : '…'}` :
+    s.have ? `Downloaded ${s.ts ? new Date(s.ts).toLocaleString() : ''}${s.complete ? '' : ' (partial)'}` : 'Not downloaded yet')
+}
+function resetBws() {
+  bwsState = null; renderBwsChip()
+  const ov = document.getElementById('bwsModalOverlay'); if (ov) ov.style.display = 'none'
+}
+function openBwsModal() {
+  if (!bwsState || !bwsState.url) return
+  let overlay = document.getElementById('bwsModalOverlay')
+  if (!overlay) {
+    overlay = document.createElement('div')
+    overlay.id = 'bwsModalOverlay'
+    // structura inline (ca la DL+ / Journaline); aspectul din skin: #bwsModalOverlay, #bwsModalBox, .bws-head
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;z-index:9999;'
+    overlay.onclick = (ev) => { if (ev.target === overlay) overlay.style.display = 'none' }
+    const box = document.createElement('div')
+    box.id = 'bwsModalBox'
+    box.style.cssText = 'max-width:900px;width:94%;height:86vh;display:flex;flex-direction:column;'
+    box.innerHTML = `<div class="bws-head" style="display:flex;align-items:center;gap:8px;">
+        <div class="panel-title" id="bwsTitle" style="margin:0;flex:1;"></div>
+        <a id="bwsNewTab" target="_blank" rel="noopener" title="Open in a new tab">↗</a>
+        <button id="bwsCloseBtn" onclick="document.getElementById('bwsModalOverlay').style.display='none'">✕</button>
+      </div>
+      <iframe id="bwsFrame" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer" style="flex:1;width:100%;border:0;min-height:0;"></iframe>`
+    overlay.appendChild(box)
+    document.body.appendChild(overlay)
+  }
+  document.getElementById('bwsTitle').textContent = bwsState.name || 'Website'
+  document.getElementById('bwsNewTab').href = bwsState.url
+  document.getElementById('bwsFrame').src = bwsState.url
+  overlay.style.display = 'flex'
+}
+
+// Ceas in header: ora locala a receptorului (fusul orar al serverului, din fullState.serverTz)
+let serverTz = null
+function updateHeaderClock() {
+  const el = document.getElementById('headerClock')
+  if (!el) return
+  try {
+    // prescurtarea fusului: en-US stie EST/PST, en-GB stie EET/CET; altfel ramane GMT+x
+    const o = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: serverTz || undefined, timeZoneName: 'short' }
+    let t = new Date().toLocaleTimeString('en-US', o)
+    if (/GMT/.test(t)) t = new Date().toLocaleTimeString('en-GB', o)
+    el.textContent = t
+  } catch (e) {
+    el.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  }
+}
+setInterval(updateHeaderClock, 10000)
+
+// Chip-ul SPI (Service and Programme Information = EPG + logo-uri, din serviciul de date al muxului).
+// Vizibil doar daca muxul are serviciu EPG. Aprins = descarcat (ultimele 24h); in timpul descarcarii
+// are bara de progres dedesubt (ca SLS). Tooltip: ce contine caruselul, pe tipuri.
+let spiState = null, spiProg = null
+function spiKindsText(k) {
+  if (!k) return ''
+  const part = (lbl, c) => c && c.total ? `${lbl} ${c.done}/${c.total}` : ''
+  return [part('Programme', k.pi), part('Service info', k.si), part('Groups', k.gi), part('Logos', k.img), part('Other', k.other)].filter(Boolean).join(' · ')
+}
+function renderSpiChip() {
+  const chip = document.getElementById('chipSpi')
+  if (!chip) return
+  chip.style.display = (spiState && spiState.available && hasDataService) ? '' : 'none'
+  const base = 'SPI: Service and Programme Information (EPG, station logos)'
+  // grab pornit, dar directorul MOT inca nu a venit (primele ~15 s): bara la minim
+  const prog = spiProg || (spiState && spiState.loading ? { done: 0, total: 0 } : null)
+  if (prog) {
+    const pct = prog.total ? Math.round(prog.done / prog.total * 100) : 0
+    chip.classList.add('active', 'loading')
+    chip.style.setProperty('--sls-pct', Math.max(4, pct) + '%')
+    chip.title = `${base}\nDownloading${prog.total ? `: ${prog.done} of ${prog.total} files` : '…'}` +
+      (prog.kinds ? `\n${spiKindsText(prog.kinds)}` : '')
+    return
+  }
+  chip.classList.remove('loading')
+  chip.style.removeProperty('--sls-pct')
+  const have = !!(spiState && spiState.have)
+  chip.classList.toggle('active', have)
+  chip.title = `${base}\n${have ? 'Downloaded' : 'Not downloaded yet'}` + (have && spiState.kinds ? `\n${spiKindsText(spiState.kinds)}` : '')
+}
+// Logo-urile SPI (32x32) pentru lista de servicii: harta SID -> URL, de la server.
+// Se reincarca dupa fiecare descarcare SPI terminata (pot aparea logo-uri noi).
+window.spiLogos = {}   // pe window: dab.js il citeste (scripturile se incarca in alta ordine)
+function loadSpiLogos() {
+  fetch('/spi/logos.json').then(r => r.json()).then(m => {
+    window.spiLogos = m || {}
+    if (window._lastScanResults && typeof renderServicesScanList === 'function') renderServicesScanList(window._lastScanResults)
+  }).catch(() => {})
+}
+loadSpiLogos()
+
+function resetSpiChip() { spiState = null; spiProg = null; epgDataAvailable = false; updateEpgBtn(); renderSpiChip() }
+
+// Bara de progres sub chip-ul SLS: pct 0..90 = descarcare in curs, 100 = gata (se umple
+// si dispare), -1 = ascunde. Daca nu mai vine nimic 60 s (imagine pierduta), dispare.
+let slsProgTimer = null
+function slsProgress(pct) {
+  const chip = document.getElementById('chipSls')
+  if (!chip) return
+  clearTimeout(slsProgTimer)
+  if (pct < 0) { chip.classList.remove('loading'); chip.style.removeProperty('--sls-pct'); return }
+  if (pct >= 100) {
+    if (!chip.classList.contains('loading')) return
+    chip.style.setProperty('--sls-pct', '100%')
+    slsProgTimer = setTimeout(() => chip.classList.remove('loading'), 600)
+    return
+  }
+  if (!chip.classList.contains('loading')) {
+    // imagine noua: bara porneste de la 0, fara animatie de la 100% (ramas de la imaginea anterioara)
+    chip.classList.add('sls-noanim')
+    chip.style.setProperty('--sls-pct', '0%')
+    void chip.offsetWidth
+    chip.classList.remove('sls-noanim')
+    // clipeste de 2 ori la inceputul unei imagini noi
+    chip.classList.remove('sls-blink')
+    void chip.offsetWidth
+    chip.classList.add('sls-blink')
+    chip.addEventListener('animationend', () => chip.classList.remove('sls-blink'), { once: true })
+  }
+  chip.classList.add('active', 'loading')
+  chip.style.setProperty('--sls-pct', Math.max(4, pct) + '%')
+  slsProgTimer = setTimeout(() => chip.classList.remove('loading'), 60000)
+}
+
+// Boot overlay: pagina apare doar dupa prima stare de la server (fara flash la butoane/mod)
+let bootDone = false
+function bootReady() {
+  wsBannerShow(false)
+  if (bootDone) return
+  bootDone = true
+  // asteptam si fonturile skin-ului (max 1,5 s): altfel textele se redeseneaza cu fontul
+  // real dupa ce apare pagina si cardurile isi schimba putin inaltimea (layout shift)
+  let shown = false
+  const show = () => {
+    if (shown) return
+    shown = true
+    const o = document.getElementById('bootOverlay')
+    if (o) { o.classList.add('hide'); setTimeout(() => o.remove(), 400) }
+  }
+  // incarcam explicit TOATE fonturile declarate de skin: unele grosimi (ex. 600/700 la insigne)
+  // apar abia dupa primele date, deci document.fonts.ready singur se rezolva prea devreme
+  try {
+    const faces = document.fonts ? Array.from(document.fonts).filter(f => f.status !== 'loaded') : []
+    Promise.all(faces.map(f => f.load().catch(() => null))).then(show, show)
+  } catch (e) { show() }
+  setTimeout(show, 2000)
+}
+function wsBannerShow(on) {
+  const b = document.getElementById('wsBanner')
+  if (!b) return
+  b.classList.toggle('show', !!on)
+  if (!on) b.textContent = t('reconnecting') // dupa fallback, textul revine la cel normal
+}
+// fallback: daca serverul nu raspunde in 5 s, arata pagina oricum
+setTimeout(() => {
+  if (bootDone) return
+  bootReady()
+  const b = document.getElementById('wsBanner')
+  if (b) b.textContent = t('receiver_unreachable')
+  wsBannerShow(true)
+}, 5000)
 
 function wsConnect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -122,10 +411,19 @@ function wsConnect() {
   socket.onmessage = (event) => {
     let msg
     try { msg = JSON.parse(event.data) } catch(e) { return }
-    try { handleMessage(msg) } catch(e) { console.error("handleMessage error:", e) }
+    // mesajele asteapta (in ordine) incarcarea limbii, ca textele din JS sa iasa deja traduse
+    msgQueue = msgQueue.then(async () => {
+      if (msg && msg.type === 'fullState' && msg.uiLang && typeof I18N !== 'undefined' &&
+          !localStorage.getItem('ui_lang') && I18N.lang !== msg.uiLang) {
+        try { await I18N.set(msg.uiLang, false) } catch {}
+      }
+      try { handleMessage(msg) } catch(e) { console.error("handleMessage error:", e) }
+      if (msg && msg.type === 'fullState') { if (msg.serverTz) serverTz = msg.serverTz; updateHeaderClock(); bootReady() }
+    })
   }
   socket.onclose = () => {
     console.warn('WS closed, reconnecting in 2s...')
+    if (bootDone) wsBannerShow(true)
     wsReconnectTimer = setTimeout(wsConnect, 2000)
   }
   socket.onerror = () => {
@@ -140,7 +438,7 @@ function wsSend(msg) {
 }
 
 // initializeaza i18n (limba din localStorage; serverLang vine apoi din fullState)
-if (typeof I18N !== 'undefined') I18N.init().catch(() => {})
+let msgQueue = (typeof I18N !== 'undefined') ? I18N.init().catch(() => {}) : Promise.resolve()
 
 wsConnect()
 
@@ -184,8 +482,6 @@ function themeColor(name, fallback) {
 const rdsExtra = { pi:null, ps:null, lps:null, rt:null, ert:null, af:null, tp:null, ta:null, ms:null, pty:null, ptyn:null, ecc:null, di:null, ct:null, rtplus:null, ertplus:null }
 const FM_MIN_KHZ = 87500
 const FM_MAX_KHZ = 108000
-let fmStationsDb = []
-let fmStationsByKHz = new Map()
 let fmSeekDirection = 0
 let lastFmSignal = null
 let lastFmSignalAt = 0
@@ -219,6 +515,7 @@ let antennaEnabled = false
 let motDebugEnabled = false
 let fmEnabled = true
 let hasDataService = false
+let epgDataAvailable = false   // exista program EPG (XML) pentru muxul curent -> butonul EPG
 
 
 let dabEnabled = true
@@ -344,17 +641,15 @@ const servicesDropdown = document.getElementById('services')
 const img = document.getElementById('slideshow')
 
 
-loadFmStationsDb()
 
 
 function handleMessage(msg) {
+  if (typeof recOnRadioEvent === 'function') recOnRadioEvent(msg)   // record.js: despartire la schimbarea postului
   switch(msg.type) {
 
     case 'fullState':
+      showDabWatch(msg.dabWatch)
       if (typeof setHdRadioOn === 'function') setHdRadioOn(msg.hdRadioEnabled === true)
-      if (msg.uiLang && typeof I18N !== 'undefined' && !localStorage.getItem('ui_lang')) {
-        I18N.set(msg.uiLang, false)
-      }
       if (msg.serverName) {
         const logo = document.querySelector('.header-logo')
         if (logo) {
@@ -372,7 +667,8 @@ function handleMessage(msg) {
         const badge = document.getElementById('buildBadge')
         if (badge) { badge.textContent = 'v' + msg.build; badge.style.display = 'block' }
       }
-      if (msg.uiTheme) { window._serverDefaultTheme = msg.uiTheme; if (typeof applyTheme === 'function' && !localStorage.getItem('ui_theme')) applyTheme(msg.uiTheme) }
+      if (msg.uiSkin) { window._serverDefaultSkin = msg.uiSkin; if (typeof applySkin === 'function' && !localStorage.getItem('ui_skin')) applySkin(msg.uiSkin, false) }
+      if (msg.uiTheme) { window._serverDefaultTheme = msg.uiTheme; if (typeof applyThemeVarsOnly === 'function' && !localStorage.getItem('ui_theme')) applyThemeVarsOnly(msg.uiTheme) }   // fara salvare locala: urmeaza serverul
       if (msg.rdsRegion && typeof setRdsRegion === 'function') setRdsRegion(msg.rdsRegion)
       if (msg.deemph !== undefined) { const ds = document.getElementById('deemphSelect'); if (ds) ds.value = String(msg.deemph) }
       populateTuneDropdown(msg.tune !== null && msg.tune !== undefined ? String(msg.tune) : null)
@@ -408,13 +704,14 @@ function handleMessage(msg) {
       }
       if (msg.location) { fmdxLat = msg.location.lat; fmdxLon = msg.location.lon }
       if (msg.audioCodec) audioCodec = msg.audioCodec === 'aac' ? 'aac' : 'mp3'
+      if (typeof recSetServerAudio === 'function') recSetServerAudio(msg.audioCodec, msg.audioDual === true, msg.audioBitrates)
       if (msg.antenna !== undefined) updateAntennaButtons(msg.antenna)
       if (msg.antennaNames) updateAntennaNames(msg.antennaNames)
       if (msg.scanning) {
         document.getElementById('scanOverlay').classList.add('active')
       }
       if (msg.scanStatus) {
-        document.getElementById('scanStatus').textContent = msg.scanStatus
+        setScanStatus(msg.scanStatus)
       }
       if (msg.slideshow) {
         img.src = `data:${msg.slideshowMime || 'image/jpeg'};base64,` + msg.slideshow
@@ -423,7 +720,7 @@ function handleMessage(msg) {
       }
       // FM fullState
       if (msg.mode) setMode(msg.mode)
-      if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); applyFmStationPreset(fmFreqKHz); drawFmSpectrum() }
+      if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); drawFmSpectrum(); if (typeof hdMapIndRefresh === 'function') hdMapIndRefresh() }
       if (msg.fmPI)   { const el = document.getElementById('fmPI'); if (el) { el.dataset.pi = msg.fmPI; updateFmdxLink() } const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = msg.fmPI; setFmFallbackArtwork(); if (typeof fmFavNoteName === 'function') fmFavNoteName() }
       if (msg.fmPI) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
       if (msg.fmPS)   { const el = document.getElementById('fmPS'); if (el) el.textContent = msg.fmPS; const t = document.getElementById('fmStationTitle'); if (t && !hdDigital) t.textContent = msg.fmPS; setFmFallbackArtwork() }
@@ -451,6 +748,7 @@ function handleMessage(msg) {
 	  const moreRdsBtn = document.getElementById('moreRdsBtn')
 	  if (moreRdsBtn) moreRdsBtn.disabled = !msg.fmPI
       if (msg.fmSignal !== undefined) updateFmSignal({ SIGNAL: msg.fmSignal, SNR: msg.fmSNR })
+      if (msg.hdStations) fmHdStations = msg.hdStations
       if (msg.fmBandscan) { fmBandscanData = msg.fmBandscan; drawFmSpectrum() }
       if (msg.fmAF)   updateFmAF(msg.fmAF)
       if (msg.mode === 'fm') {
@@ -467,7 +765,8 @@ function handleMessage(msg) {
 	  if (msg.hdSubs !== undefined) {
 	    hdLastStatus = {
 	      logo: msg.hdLogo, acq: msg.hdAcq, digital: msg.hdDigital,
-	      audAcq: msg.hdAudAcq, cdnr: msg.hdCdnr, subs: msg.hdSubs
+	      audAcq: msg.hdAudAcq, cdnr: msg.hdCdnr, subs: msg.hdSubs, daai: msg.hdDaai,
+	      psMode: msg.hdPsMode, codec: msg.hdCodec
 	    }
 	    updateHDStatus(hdLastStatus)
 	  }
@@ -525,9 +824,41 @@ function handleMessage(msg) {
     case 'hasDataService':
       hasDataService = msg.data
       updateEpgBtn()
+      renderSpiChip()
       break
 
+    // chip-ul WEB (BWS) al muxului
+    case 'bwsStatus':
+      bwsState = msg
+      renderBwsChip()
+      break
+
+    // chip-ul JML (Journaline) al serviciului curent; "changed" = pagini noi/schimbate
+    case 'jmlStatus': {
+      const sidChanged = !jmlState || jmlState.sid !== msg.sid
+      jmlState = msg
+      if (sidChanged) { jmlData = null; jmlStack = [] }
+      renderJmlChip()
+      if (jmlOpen()) { if (!msg.count) document.getElementById('jmlModalOverlay').style.display = 'none'; else jmlFetch() }
+      break
+    }
+
+    // chip-ul SPI (EPG / logo-uri): starea muxului + progresul descarcarii in fundal
+    case 'spiStatus':
+      spiState = msg
+      epgDataAvailable = !!msg.epg
+      updateEpgBtn()
+      renderSpiChip()
+      break
+    case 'epgProgress':
+      spiProg = msg.active ? msg : null
+      renderSpiChip()
+      break
+    case 'spiLogos':          // logo-uri noi (RadioDNS) -> lista de servicii
+      loadSpiLogos()
+      break
     case 'epgGrabStatus':
+      if (msg.status === 'done' && msg.logoCount) loadSpiLogos()   // logo-uri SPI noi -> lista de servicii
       if (typeof EPG !== 'undefined' && EPG.onGrabStatus) EPG.onGrabStatus(msg)
       // feedback la locked (non-owner a incercat sa opreasca)
       if (msg.status === 'locked') {
@@ -555,8 +886,9 @@ function handleMessage(msg) {
       break
 
     case 'service':
-      if (shouldIgnoreStaleService(msg.id)) break
+      if (shouldIgnoreStaleService(msg.id, msg.sid)) break
       activeService = String(msg.id)
+      window._activeSid = msg.sid || null
       servicesDropdown.value = String(msg.id)
       setTimeout(() => {
         document.getElementById('pcStationTitle').textContent = getStationName(msg.id)
@@ -571,8 +903,11 @@ function handleMessage(msg) {
       updateTuneDisplay(msg.data)
       hasDataService = false
       updateEpgBtn()
-      document.getElementById('chipSls')?.classList.remove('active')
+      document.getElementById('chipSls')?.classList.remove('active'); slsProgress(-1)
       document.getElementById('chipDls')?.classList.remove('active')
+      resetSpiChip()
+      resetJml()
+      resetBws()
       break
 
     case 'tuneError':
@@ -639,7 +974,12 @@ function handleMessage(msg) {
 
     case 'image':
       img.src = `data:${msg.mime || 'image/jpeg'};base64,` + msg.data
-      if (!msg.isDefault) document.getElementById('chipSls')?.classList.add('active')
+      // logo-ul SPI (source:'logo') tine locul SLS-ului, dar nu e SLS -> chip-ul ramane stins
+      if (!msg.isDefault && msg.source !== 'logo') { document.getElementById('chipSls')?.classList.add('active'); slsProgress(100) }
+      break
+
+    case 'slsRx':
+      slsProgress(msg.pct)
       break
 
     case 'serviceInfo':
@@ -650,10 +990,13 @@ function handleMessage(msg) {
     case 'muxReset':
       document.getElementById('pcStationTitle').textContent = '-'
       document.getElementById('pcEnsembleName').textContent = '-'
-      document.getElementById('pcRtText').textContent = 'No data'
+      document.getElementById('pcRtText').textContent = t('no_data')
       document.getElementById('pcAudioType').textContent = 'DAB+'
-      document.getElementById('chipSls')?.classList.remove('active')
+      document.getElementById('chipSls')?.classList.remove('active'); slsProgress(-1)
       document.getElementById('chipDls')?.classList.remove('active')
+      resetSpiChip()
+      resetJml()
+      resetBws()
       document.getElementById('ensemble').textContent = '-'
       document.getElementById('ensembleId').textContent = '-'
       document.getElementById('headerEnsemble').textContent = '-'
@@ -665,11 +1008,12 @@ function handleMessage(msg) {
       scanRunning = true
       scanResults = []
       drawScanChart([])
-      document.getElementById('scanBtn').textContent = 'Stop'
+      document.getElementById('scanBtn').textContent = t('stop')
       document.getElementById('scanOverlay').classList.add('active')
       applyScanLockUI(true)
       const status = document.getElementById('scanStatus')
-      status.textContent = 'Scanning...'
+      delete status.dataset.raw
+      status.textContent = t('scanning')
       status.className = 'scan-status scanning'
       break
 
@@ -681,6 +1025,7 @@ function handleMessage(msg) {
         compact[i] = scanResults[i] || { ch: i, name: '', signal: 0, lock: false, services: [] }
       }
       drawScanChart(compact)
+      delete document.getElementById('scanStatus').dataset.raw
       document.getElementById('scanStatus').textContent = `${msg.result.name} \u00b7 ${msg.ch + 1}/38`
       document.getElementById('scanOverlaySub').textContent = `${msg.result.name} \u00b7 ${msg.ch + 1}/38`
       updateScanChannels(compact)
@@ -693,20 +1038,25 @@ function handleMessage(msg) {
       updateScanChannels(scanResults)
       renderServicesScanList(scanResults)
       markActiveServiceInList()
-      document.getElementById('scanBtn').textContent = 'Scan'
+      document.getElementById('scanBtn').textContent = t('scan')
       document.getElementById('scanOverlay').classList.remove('active')
       const found = scanResults.filter(r => r && r.services && r.services.length > 0).length
       const st = document.getElementById('scanStatus')
-      st.textContent = `Done \u00b7 ${found} found`
+      setScanStatus(`Done \u00b7 ${found} found`)
       st.className = 'scan-status'
       applyScanLockUI(false)
       applyEpgLockUI()
       break
 
     case 'scanError':
+      delete document.getElementById('scanStatus').dataset.raw
       document.getElementById('scanStatus').textContent = msg.data
       scanRunning = false
       applyScanLockUI(false)
+      break
+
+    case 'dabWatch':
+      showDabWatch(msg.data)
       break
 
     case 'scanBusy':
@@ -714,12 +1064,11 @@ function handleMessage(msg) {
       break
 
     case 'activeService':
-      if (shouldIgnoreStaleService(msg.id)) break
+      if (shouldIgnoreStaleService(msg.id, msg.sid)) break
       activeService = String(msg.id)
-      document.querySelectorAll('.svc-scan-item').forEach(el => {
-        el.classList.toggle('active', el.dataset.ch == msg.ch && el.dataset.svcId == msg.id)
-      })
-      document.getElementById('chipSls')?.classList.remove('active')
+      window._activeSid = msg.sid || null
+      markActiveServiceInList()
+      document.getElementById('chipSls')?.classList.remove('active'); slsProgress(-1)
       document.getElementById('chipDls')?.classList.remove('active')
       break
 
@@ -732,7 +1081,7 @@ function handleMessage(msg) {
       fmFreqKHz = parseInt(msg.data)
       updateFmFreqDisplay(fmFreqKHz)
       drawFmSpectrum()
-      applyFmStationPreset(fmFreqKHz)
+      if (typeof hdMapIndRefresh === 'function') hdMapIndRefresh()
       document.getElementById('headerTune').textContent = (msg.data / 1000).toFixed(1) + ' MHz'
       hdSigList = {}
       hdActiveProgram = 0
@@ -741,6 +1090,7 @@ function handleMessage(msg) {
 
     case 'fmSignal':
       updateFmSignal(msg.data)
+      if (typeof hdQualityOnSignal === 'function') hdQualityOnSignal(msg.data)
       break
 
     case 'fmSeekStatus':
@@ -756,6 +1106,10 @@ function handleMessage(msg) {
     case 'uiSettings':
       // schimbare live de tema/regiune din setup — tema se aplica DOAR clientilor
       // care nu si-au ales una proprie (localStorage). Cine si-a ales tema lui o pastreaza.
+      if (msg.uiSkin) {
+        window._serverDefaultSkin = msg.uiSkin
+        if (typeof applySkin === 'function' && !localStorage.getItem('ui_skin')) applySkin(msg.uiSkin, false)
+      }
       if (msg.uiTheme && typeof applyThemeVarsOnly === 'function' && !localStorage.getItem('ui_theme')) {
         applyThemeVarsOnly(msg.uiTheme)
       }
@@ -770,6 +1124,11 @@ function handleMessage(msg) {
       fmBandscanning = true
       setFmBandscanBusy(true)
       if (typeof applyFmScanLockUI === 'function') applyFmScanLockUI(true)
+      break
+
+    case 'hdStations':
+      fmHdStations = msg.data || {}
+      drawFmSpectrum()
       break
 
     case 'fmBandscan':
@@ -795,7 +1154,8 @@ function handleMessage(msg) {
       }
       const piGrid = document.getElementById('fmPIGrid')
       if (piGrid) piGrid.textContent = msg.data || '-'
-      rdsExtra.pi = msg.data; 
+      rdsExtra.pi = msg.data; if (hdDigital && typeof updateHDStationTitle === 'function') updateHDStationTitle()
+      
 	  const moreBtn = document.getElementById('moreRdsBtn')
       if (moreBtn && msg.data) moreBtn.disabled = false
 	  refreshRdsModal()
@@ -835,7 +1195,7 @@ function handleMessage(msg) {
 
 	case 'fmTP': {
 	  const el = document.getElementById('fmTPVal')
-	  if (el) el.textContent = msg.data === null ? '-' : (msg.data === 1 ? 'Yes' : 'No')
+	  if (el) el.textContent = msg.data === null ? '-' : (msg.data === 1 ? t('yes') : t('no'))
 	  rdsExtra.tp = msg.data; refreshRdsModal()
 	  break
 	}
@@ -843,7 +1203,7 @@ function handleMessage(msg) {
 	case 'fmTA': {
 	  const el = document.getElementById('fmTAVal')
 	  if (el) {
-		el.textContent = msg.data === null ? '-' : (msg.data ? 'ACTIVE' : 'No')
+		el.textContent = msg.data === null ? '-' : (msg.data ? t('active') : t('no'))
 		el.style.color = msg.data ? '#ffaa00' : ''
 	  }
 	  rdsExtra.ta = msg.data; refreshRdsModal()
@@ -852,7 +1212,7 @@ function handleMessage(msg) {
 
 	case 'fmMS': {
 	  const el = document.getElementById('fmMSVal')
-	  if (el) el.textContent = msg.data === null ? '-' : (msg.data === 1 ? 'Music' : 'Speech')
+	  if (el) el.textContent = msg.data === null ? '-' : (msg.data === 1 ? t('ms_music') : t('ms_speech'))
 	  rdsExtra.ms = msg.data; refreshRdsModal()
 	  break
 	}
@@ -951,6 +1311,14 @@ function handleMessage(msg) {
       showHdAlert(msg.data)
       break
 
+    case 'hdMap':
+      if (typeof hdMapOnUpdate === 'function') hdMapOnUpdate(msg)
+      break
+
+    case 'hdMapStatus':
+      if (typeof hdMapIndOnStatus === 'function') hdMapIndOnStatus(msg)
+      break
+
     case 'hdPty':
       setHdPty(msg.data)
       break
@@ -959,6 +1327,10 @@ function handleMessage(msg) {
       hdCurrentTitle  = msg.data.title  || ''
       hdCurrentArtist = msg.data.artist || ''
       if (hdDigital) updateHDPSD(hdCurrentTitle, hdCurrentArtist)
+      break
+
+    case 'loudness':
+      if (typeof updateLoudness === 'function') updateLoudness(msg)
       break
 
     case 'hdProgram':
@@ -1089,12 +1461,12 @@ function resetFmRdsUI() {
   const msEl = document.getElementById('fmMSVal'); if (msEl) msEl.textContent = '-'
   const ptyBadge = document.getElementById('fmPTYBadge'); if (ptyBadge) { ptyBadge.textContent = '-'; ptyBadge.className = 'badge badge-talk' }
   const sterBadge = document.getElementById('fmStereoBadge'); if (sterBadge) sterBadge.style.display = 'none'
-  const monTxt = document.getElementById('fmMonoText'); if (monTxt) monTxt.style.display = 'inline-block'
+  const monTxt = document.getElementById('fmMonoText'); if (monTxt) monTxt.style.display = 'flex'
   const afEl = document.getElementById('fmAFList'); if (afEl) afEl.innerHTML = ''
   const subEl = document.getElementById('hdSubchannelName')
   if (subEl) { subEl.textContent = '-'; subEl.style.display = 'none' }
   const labelEl = document.getElementById('rtBoxLabel')
-  if (labelEl) labelEl.textContent = 'Radio Text'
+  if (labelEl) labelEl.textContent = t('radio_text')
   hdSigList = {}
   hdActiveProgram = 0
   const artImg = document.getElementById('hdArtImg')
@@ -1114,6 +1486,7 @@ function resetFmRdsUI() {
 
 // ===== FM BANDSCAN (spectru) =====
 let fmBandscanData = null
+let fmHdStations = {}    // { "<freqKHz>": { progs, name } } — frecvente cu HD Radio prins
 
 // expus pentru themes.js — canvas-urile nu mostenesc CSS vars, le redesenam la schimbarea temei
 window.redrawThemedCanvases = function () {
@@ -1148,3 +1521,40 @@ populateTuneDropdown(null)
 
 // ===== HD RADIO =====
 let hdActiveProgram = 0
+
+// ===== Scanare continua DAB (pornita din setup) =====
+// Cat ruleaza, tunerul e ocupat: perdea peste pagina cu canalul curent si numarul trecerii.
+function showDabWatch(d) {
+  const ov = document.getElementById('dabWatchOverlay')
+  if (!ov) return
+  const on = !!(d && d.running)
+  ov.hidden = !on
+  document.body.classList.toggle('dw-active', on)
+  if (!on) return
+  const sub = document.getElementById('dwSub')
+  if (sub) sub.textContent = (d.from && d.to ? d.from + ' – ' + d.to : '') +
+    (d.cur ? ' · ' + t('dw_now_on') + ' ' + d.cur : ' · ' + t('dw_pause')) +
+    (d.sweepNo ? ' · ' + t('dw_sweep') + ' ' + d.sweepNo : '')
+}
+
+// Textul vine in engleza; il tinem si brut ca sa-l retraducem cand se incarca/schimba limba
+function setScanStatus(raw) {
+  const el = document.getElementById('scanStatus')
+  if (!el) return
+  el.dataset.raw = raw
+  el.textContent = trScanStatus(raw)
+}
+document.addEventListener('i18n:applied', () => {
+  const el = document.getElementById('scanStatus')
+  if (el && el.dataset.raw) el.textContent = trScanStatus(el.dataset.raw)
+})
+
+// Starea scanarii DAB vine de la server in engleza ("Restored · 3 found", "Done · 5 found")
+function trScanStatus(s) {
+  if (typeof s !== 'string') return s
+  let m = s.match(/^Restored \u00b7 (\d+) found$/)
+  if (m) return t('scan_restored').replace('{n}', m[1])
+  m = s.match(/^Done \u00b7 (\d+) found$/)
+  if (m) return t('scan_done').replace('{n}', m[1])
+  return s
+}

@@ -10,8 +10,11 @@ function cleanIp(value) {
     .trim() || 'unknown'
 }
 
+// IP-ul real: X-Forwarded-For e luat in seama doar daca vine de la un proxy de
+// incredere (security.js); altfel oricine si-ar putea pune ce IP vrea
 function ipFromReq(req) {
-  return cleanIp(req?.headers?.['x-forwarded-for'] || req?.socket?.remoteAddress || req?.ip)
+  if (!req) return 'unknown'
+  return cleanIp(require('./security').clientIp(req))
 }
 
 function locationForIp(ip) {

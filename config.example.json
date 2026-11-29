@@ -14,7 +14,8 @@
   },
   "server": {
     "name": "",
-    "port": 3000
+    "port": 3000,
+    "trustProxy": ""
   },
   "scan": {
     "autoScanOnStart": false
@@ -33,6 +34,26 @@
   "motDebug": {
     "enabled": false
   },
+  "epgRaw": {
+    "enabled": false
+  },
+  "epgAuto": {
+    "enabled": true
+  },
+  "radiodns": {
+    "enabled": true
+  },
+  "shortNames": {
+    "enabled": false
+  },
+  "hdDiag": {
+    "enabled": false,
+    "mode": 1
+  },
+  "hdMap": {
+    "enabled": false,
+    "saveRaw": false
+  },
   "dab": {
     "enabled": true
   },
@@ -50,7 +71,8 @@
     "region": "rds"
   },
   "ui": {
-    "theme": "yellow",
+    "theme": "mint",
+    "skin": "modern",
     "lang": "en"
   },
   "location": {

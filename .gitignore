@@ -1,11 +1,8 @@
 node_modules/
-
-# Runtime state & caches
+config.json
 data/
 *.log
-
-# Local device configuration (may contain the setup password at runtime)
-config.json
-
-# Archive snapshots
-*.zip
+logs/
+.env
+SHA256SUMS
+verify.sh

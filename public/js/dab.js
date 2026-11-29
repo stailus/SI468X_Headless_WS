@@ -76,12 +76,50 @@ function getServiceShortName(id) {
   return (window._serviceShortNames && window._serviceShortNames[sid]) || null
 }
 
+// Serviciul activ in lista salvata: dupa SID cand il stim (indexul din lista
+// salvata poate diferi de cel din lista curenta a firmware-ului), altfel dupa index.
+function isActiveSvcEl(el, ch, id, sid) {
+  if (el.dataset.ch != ch) return false
+  if (sid && el.dataset.sid) return el.dataset.sid === String(sid).toUpperCase()
+  return el.dataset.svcId == id
+}
+
+// muxurile deschise in lista: doar in sesiunea curenta. La intrarea pe pagina toate sunt inchise,
+// mai putin muxul postului activ; dupa aceea lista ramane cum o lasa utilizatorul.
+const _svcOpenMux = new Set()
+let _svcInitAt = 0   // prima marcare a postului activ dupa intrarea pe pagina
+
 function markActiveServiceInList() {
   const currentCh = parseInt(document.getElementById('tuneSelect').value)
+  // SID-ul postului activ: din ultimul mesaj de schimbare sau (la intrarea pe pagina) din lista live
+  const sid = window._activeSid ||
+    (window._liveServices || []).find(s => String(s.id) === String(activeService))?.sid || null
+  let act = null
   document.querySelectorAll('.svc-scan-item').forEach(el => {
-    el.classList.toggle('active', el.dataset.ch == currentCh && el.dataset.svcId == activeService)
+    const on = isActiveSvcEl(el, currentCh, activeService, sid)
+    el.classList.toggle('active', on)
+    if (on && !act) act = el
   })
+  // Doar in primele secunde dupa intrarea pe pagina (lista se redeseneaza de cateva ori pana vin
+  // toate datele): deschide muxul postului activ si aduce randul la mijlocul listei.
+  if (act) {
+    if (!_svcInitAt) _svcInitAt = Date.now()
+    if (Date.now() - _svcInitAt < 5000) {
+      const list = act.closest('.svc-scan-services')
+      if (list && !list.classList.contains('open')) {
+        list.classList.add('open')
+        list.parentElement?.querySelector('.svc-scan-channel-toggle')?.classList.add('open')
+        _svcOpenMux.add(String(currentCh))
+      }
+      const box = document.getElementById('servicesScanList')
+      if (box) {
+        const r = act.getBoundingClientRect(), b = box.getBoundingClientRect()
+        box.scrollTop += (r.top - b.top) - (b.height - r.height) / 2
+      }
+    }
+  }
   if (typeof updatePlayerEnsembleLine === 'function') updatePlayerEnsembleLine()
+  if (typeof capRefresh === 'function') capRefresh()   // harta capacitatii deschisa: serviciul activ
 }
 
 function updateTuneDisplay(tune) {
@@ -120,6 +158,9 @@ function getEnsembleCountry(eid, ecc) {
 }
 
 // Construieste <img> steag de la flagcdn (SVG colorat), sau '' daca necunoscut
+// text venit din semnal (nume ensemble / servicii) -> escapat inainte de innerHTML (XSS)
+function _dabEsc(v) { return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) }
+
 function getEnsembleFlagImg(eid, ecc) {
   const cc = getEnsembleCountry(eid, ecc)
   if (!cc) return ''
@@ -129,12 +170,12 @@ function getEnsembleFlagImg(eid, ecc) {
 
 function updateEnsemble(ensemble, ensembleName, ensembleEcc) {
   const flagImg = getEnsembleFlagImg(ensemble, ensembleEcc)
-  const name = ensembleName || '-'
+  const name = _dabEsc(ensembleName || '-')
   document.getElementById('ensemble').innerHTML = flagImg + name
   document.getElementById('ensembleId').textContent = ensemble || '-'
   document.getElementById('headerEnsemble').innerHTML = flagImg + name
   // pastram ultimele valori pt refresh cand se schimba serviciul
-  window._lastEnsemble = { flagImg, ensemble }
+  window._lastEnsemble = { flagImg, ensemble, ecc: ensembleEcc || null }
   updatePlayerEnsembleLine()
 }
 
@@ -150,6 +191,8 @@ function updatePlayerEnsembleLine() {
 }
 
 function populateServices(list, currentService) {
+  window._liveServices = list
+  if (typeof capOnList === 'function') capOnList()   // harta capacitatii (capacity.js)
   window._serviceNames = window._serviceNames || {};
   window._serviceShortNames = window._serviceShortNames || {};
   list.forEach(s => {
@@ -185,6 +228,7 @@ function changeService() {
 }
 
 function renderServiceInfo(info) {
+  window._lastSvcInfo = info
   const container = document.getElementById('serviceInfo')
   container.innerHTML = ''
 
@@ -195,13 +239,13 @@ function renderServiceInfo(info) {
     let extraClass = "svc-info-value"
 
     if (key === "AUDIO") {
-      displayValue = AUDIO_MAP[value] || value
+      displayValue = audioModeLabel(value)
       const badgeClass = AUDIO_CLASS[value]
       if (badgeClass) {
         container.innerHTML += `
           <div class="svc-info-row">
-            <div class="svc-info-label">${SERVICE_INFO_LABELS[key] || key}</div>
-            <span class="${badgeClass}">${displayValue}</span>
+            <div class="svc-info-label">${_dabEsc(svcInfoLabel(key))}</div>
+            <span class="${badgeClass}">${_dabEsc(displayValue)}</span>
           </div>`
         return
       }
@@ -210,8 +254,8 @@ function renderServiceInfo(info) {
       const pc = getPtyClass(value)
       container.innerHTML += `
         <div class="svc-info-row">
-          <div class="svc-info-label">${SERVICE_INFO_LABELS[key] || key}</div>
-          <span class="${pc}">${displayValue}</span>
+          <div class="svc-info-label">${_dabEsc(svcInfoLabel(key))}</div>
+          <span class="${pc}">${_dabEsc(displayValue)}</span>
         </div>`
       return
     } else if (key === "PROTECTION") {
@@ -224,8 +268,8 @@ function renderServiceInfo(info) {
 
     container.innerHTML += `
   <div class="svc-info-row">
-        <div class="svc-info-label">${SERVICE_INFO_LABELS[key] || key}</div>
-        <div class="${extraClass}">${displayValue}</div>
+        <div class="svc-info-label">${_dabEsc(svcInfoLabel(key))}</div>
+        <div class="${extraClass}">${_dabEsc(displayValue)}</div>
       </div>`
   })
 }
@@ -234,8 +278,9 @@ function toggleScan() {
   if (scanRunning) {
     wsSend({ type: 'stopScan' })
     scanRunning = false
-    document.getElementById('scanBtn').textContent = 'Scan'
-    document.getElementById('scanStatus').textContent = 'Stopped'
+    document.getElementById('scanBtn').textContent = t('scan')
+    delete document.getElementById('scanStatus').dataset.raw
+    document.getElementById('scanStatus').textContent = t('stopped')
     document.getElementById('scanStatus').className = 'scan-status'
   } else {
     scanResults = []
@@ -265,6 +310,30 @@ function toggleServiceFav(ch, id) {
 let _svcSearch = ''
 let _svcFavOnly = false
 
+// Pictograma unui post fara logo: 2 caractere + o culoare fixa pe post.
+// Litere: primele litere ale primelor doua cuvinte (fara semnele #, !, *, ' din nume);
+// un singur cuvant -> primele doua caractere. Culoarea: dintr-o paleta proprie de 12 nuante
+// potolite, aleasa dupa un hash FNV-1a al SID-ului (sau al numelui, daca SID-ul lipseste).
+const SVC_MONO_COLORS = ['#3d7ea6', '#5a8f5a', '#a6633d', '#8a5aa6', '#a63d5f', '#3da69a',
+                         '#a68f3d', '#5f6fb0', '#b05f8a', '#4f9e70', '#9e6b4f', '#6b7f99']
+function svcMonoText(name) {
+  const words = String(name || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean)
+  if (!words.length) return '·'
+  return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase()
+}
+function svcMonoColor(key) {
+  let h = 0x811c9dc5
+  for (const c of String(key || '')) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0 }
+  return SVC_MONO_COLORS[h % SVC_MONO_COLORS.length]
+}
+function svcMonoEl(svc) {
+  const m = document.createElement('span')
+  m.className = 'svc-mono'
+  m.textContent = svcMonoText(svc.name)
+  m.style.background = svcMonoColor(svc.sid || svc.name)
+  return m
+}
+
 function renderServicesScanList(results) {
   window._lastScanResults = results
   const container = document.getElementById('servicesScanList')
@@ -277,7 +346,7 @@ function renderServicesScanList(results) {
   bar.innerHTML = `
     <input type="text" id="svcSearchInput" class="svc-search-input"
            placeholder="${(typeof t==='function'?t('search_services'):'Search services…')}" value="${_svcSearch.replace(/"/g,'&quot;')}">
-    <span id="svcFavToggle" class="svc-fav-toggle ${_svcFavOnly ? 'active' : ''}" title="Show favorites only">&#9733;</span>
+    <span id="svcFavToggle" class="svc-fav-toggle ${_svcFavOnly ? 'active' : ''}" title="${t('show_favorites_only')}">&#9733;</span>
   `
   container.appendChild(bar)
   const input = bar.querySelector('#svcSearchInput')
@@ -321,43 +390,69 @@ function renderServicesList(container, results) {
     block.className = 'svc-scan-channel'
     // deschis automat daca e search/filtru activ, altfel dupa localStorage
     const forceOpen = !!q || _svcFavOnly
-    const isOpen = forceOpen || localStorage.getItem(`scan-ch-${r.ch}`) !== 'closed'
+    const isOpen = forceOpen || _svcOpenMux.has(String(r.ch))
     // Numele muxului: "5D - EuroDAB Italia" (canal + ensemble daca exista)
     const muxLabel = r.ensemble ? `${r.name} - ${r.ensemble}` : r.name
     const header = document.createElement('div')
     header.className = 'svc-scan-channel-header'
     header.innerHTML = `
-      <div><div class="svc-scan-channel-name">${muxLabel}</div></div>
+      <div><div class="svc-scan-channel-name">${_dabEsc(muxLabel)}</div></div>
       <span class="svc-scan-channel-toggle ${isOpen ? 'open' : ''}">&#9658;</span>
     `
     const servicesList = document.createElement('div')
     servicesList.className = 'svc-scan-services' + (isOpen ? ' open' : '')
-    svcs.forEach(svc => {
+    // logo SPI / RadioDNS (32x32, dupa SID); fara logo -> pictograma cu initiale (svcMonoEl)
+    const logos = window.spiLogos || {}
+    // componentele secundare (svc.parent = id-ul serviciului parinte) imediat sub parinte
+    const byId = new Map((r.services || []).map(x => [String(x.id), x]))
+    const ordered = []
+    for (const x of svcs) if (x.parent == null || !svcs.some(y => String(y.id) === String(x.parent))) ordered.push(x)
+    for (const x of svcs) if (x.parent != null && svcs.some(y => String(y.id) === String(x.parent))) {
+      const at = ordered.findIndex(y => String(y.id) === String(x.parent))
+      let k = at + 1
+      while (k < ordered.length && ordered[k].parent != null && String(ordered[k].parent) === String(x.parent)) k++
+      ordered.splice(k, 0, x)
+    }
+    ordered.forEach(svc => {
       const item = document.createElement('div')
-      item.className = 'svc-scan-item'
+      const parentSvc = svc.parent != null ? byId.get(String(svc.parent)) : null
+      item.className = 'svc-scan-item' + (parentSvc ? ' svc-secondary' : '')
       const fav = isServiceFav(r.ch, svc.id)
       const star = document.createElement('span')
       star.className = 'svc-fav-star' + (fav ? ' active' : '')
       star.innerHTML = fav ? '&#9733;' : '&#9734;'
-      star.title = fav ? 'Remove favorite' : 'Add favorite'
+      star.title = fav ? t('remove_favorite') : t('add_favorite')
       star.onclick = (e) => { e.stopPropagation(); toggleServiceFav(r.ch, svc.id) }
       const label = document.createElement('span')
       label.className = 'svc-scan-item-label'
       label.textContent = svc.name
       // tooltip: numele scurt (abreviat) daca difera de cel lung; altfel cel lung
       label.title = (svc.shortName && svc.shortName !== svc.name) ? svc.shortName : svc.name
+      if (parentSvc) label.title = `${svc.name}\nSecondary in ${parentSvc.name}`
       item.appendChild(star)
+      // componenta secundara: logo-ul (dupa SID) e al parintelui -> doar initialele
+      const url = !parentSvc && svc.sid && logos[String(svc.sid).toUpperCase()]
+      if (url) {
+        const lg = document.createElement('img')
+        lg.className = 'svc-logo'
+        lg.src = url; lg.alt = ''; lg.loading = 'lazy'
+        lg.onerror = () => lg.replaceWith(svcMonoEl(svc))   // fisier lipsa -> initiale
+        item.appendChild(lg)
+      } else {
+        item.appendChild(svcMonoEl(svc))
+      }
       item.appendChild(label)
       item.dataset.ch = r.ch
       item.dataset.svcId = svc.id
-      item.onclick = () => tuneToService(r.ch, svc.id)
+      if (svc.sid) item.dataset.sid = String(svc.sid).toUpperCase()
+      item.onclick = () => tuneToService(r.ch, svc.id, svc)
       servicesList.appendChild(item)
     })
     header.onclick = () => {
       const toggle = header.querySelector('.svc-scan-channel-toggle')
       toggle.classList.toggle('open')
       servicesList.classList.toggle('open')
-      localStorage.setItem(`scan-ch-${r.ch}`, servicesList.classList.contains('open') ? 'open' : 'closed')
+      if (servicesList.classList.contains('open')) _svcOpenMux.add(String(r.ch)); else _svcOpenMux.delete(String(r.ch))
     }
     block.appendChild(header)
     block.appendChild(servicesList)
@@ -367,9 +462,14 @@ function renderServicesList(container, results) {
   if (!anyShown) {
     body.innerHTML = `<div style="font-size:10px; color:var(--text-dim); text-align:center; padding:20px 0;">${t('no_matching_services')}</div>`
   }
+  markActiveServiceInList()   // serviciul activ marcat (dupa SID); la intrare si muxul lui deschis
 }
 
-function tuneToService(ch, serviceId) {
+// svc (optional): serviciul din lista salvata. Indexul (id) se poate schimba intre timp in lista
+// firmware-ului (lista sortata, servicii aparute mai tarziu) -> trimitem si SID-ul + numele, iar
+// serverul alege serviciul dupa ele.
+function tuneToService(ch, serviceId, svc = null) {
+  const extra = svc ? { ...(svc.sid ? { sid: svc.sid } : {}), ...(svc.name ? { name: svc.name } : {}) } : {}
   // in timpul scanarii nu se poate tuna (produce muxuri-fantoma)
   if (typeof scanRunning !== 'undefined' && scanRunning) {
     if (typeof showToast === 'function') showToast(t('scan_wait'), 'warn')
@@ -382,19 +482,19 @@ function tuneToService(ch, serviceId) {
     return
   }
   if (currentCh === ch) {
-    wsSend({ type: 'setService', id: serviceId })
+    wsSend({ type: 'setService', id: serviceId, ...extra })
   } else {
     // Cross-mux: retinem tinta (ch:serviceId). Cat timp e pending, ignoram
     // mesajele 'service' reziduale de pe muxul VECHI (altfel UI clipeste pe
     // serviciul vechi inainte sa ajunga pe cel cerut).
-    window._pendingSvcTarget = { ch, id: String(serviceId), ts: Date.now() }
+    window._pendingSvcTarget = { ch, id: String(serviceId), sid: svc?.sid || null, ts: Date.now() }
     activeService = String(serviceId)   // ca toate caile de marcaj sa arate tinta
     wsSend({ type: 'setTune', channel: String(ch) })
-    setTimeout(() => wsSend({ type: 'setService', id: serviceId }), 3000)
+    setTimeout(() => wsSend({ type: 'setService', id: serviceId, ...extra }), 3000)
   }
   // marcaj optimist imediat pe serviciul cerut
   document.querySelectorAll('.svc-scan-item').forEach(el => {
-    el.classList.toggle('active', el.dataset.ch == ch && el.dataset.svcId == serviceId)
+    el.classList.toggle('active', isActiveSvcEl(el, ch, serviceId, svc?.sid))
   })
 }
 
@@ -410,3 +510,20 @@ function expandSlideshow(elementID) {
   overlay.onclick = () => document.body.removeChild(overlay)
   document.body.appendChild(overlay)
 }
+
+// Etichetele grilei DAB si modul audio, traduse (constants.js ramane in engleza ca rezerva)
+function svcInfoLabel(key) {
+  const k = 'svc_' + String(key).toLowerCase()
+  const v = (typeof t === 'function') ? t(k) : k
+  return v !== k ? v : (SERVICE_INFO_LABELS[key] || key)
+}
+function audioModeLabel(value) {
+  const k = { '0': 'audio_mono', '1': 'audio_mono', '2': 'audio_stereo', '3': 'audio_joint_stereo' }[String(value)]
+  const v = (k && typeof t === 'function') ? t(k) : null
+  return v && v !== k ? v : (AUDIO_MAP[value] || value)
+}
+
+// schimbare de limba: redesenam grila DAB cu etichetele noi
+document.addEventListener('i18n:applied', () => {
+  if (window._lastSvcInfo) try { renderServiceInfo(window._lastSvcInfo) } catch {}
+})

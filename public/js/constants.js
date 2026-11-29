@@ -119,7 +119,13 @@ let RDS_REGION = (typeof localStorage !== 'undefined' && localStorage.getItem('r
 function setRdsRegion(region) {
   RDS_REGION = (region === 'rbds') ? 'rbds' : 'rds'
   try { localStorage.setItem('rds_region', RDS_REGION) } catch (e) {}
+  _applyRdsRegionClass()
 }
+// RBDS (SUA): TP / TA nu se folosesc -> ascunse (CSS: html.rbds .rds-eu-only)
+function _applyRdsRegionClass() {
+  try { document.documentElement.classList.toggle('rbds', RDS_REGION === 'rbds') } catch (e) {}
+}
+_applyRdsRegionClass()
 
 // ================= PROTECTION MAP =================
 const PROTECTION_MAP = {
@@ -160,7 +166,8 @@ const SERVICE_INFO_LABELS = {
   SAMPLERATE: "Sample Rate",
   PTY:        "Program Type",
   PROTECTION: "Protection",
-  SID:        "Service ID"
+  SID:        "Service ID",
+  SUBCH:      "Sub-channel"
 }
 
 // ================= HELPERS =================

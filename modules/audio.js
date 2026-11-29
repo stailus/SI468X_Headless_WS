@@ -92,7 +92,10 @@ function startAudio() {
     outputs.push(...outputArgs(c, i + 3))
     fdToCodec[i + 3] = c
   })
-  const stdio = ['pipe', 'ignore', 'pipe', ...active.map(() => 'pipe')]
+  // + PCM brut pentru loudness meter (modules/loudness.js), ultimul pipe; citit mereu
+  const pcmFd = active.length + 3
+  outputs.push(...require('./loudness').ffmpegArgs(pcmFd))
+  const stdio = ['pipe', 'ignore', 'pipe', ...active.map(() => 'pipe'), 'pipe']
 
   if (process.platform === 'win32') {
     ffmpeg = spawn(FFMPEG_BIN, [
@@ -173,6 +176,10 @@ function startAudio() {
     const fd = Number(fdStr)
     const codecName = fdToCodec[fd]
     if (ffmpeg.stdio[fd]) ffmpeg.stdio[fd].on('data', chunk => emitters[codecName].emit('chunk', chunk))
+  }
+  if (ffmpeg.stdio[pcmFd]) {
+    const loud = require('./loudness')
+    ffmpeg.stdio[pcmFd].on('data', chunk => { try { loud.feed(chunk) } catch (e) {} })
   }
   // Draineaza stderr (altfel ffmpeg se blocheaza la buffer plin) dar pastraza
   // coada ca sa arate cauza reala in warn-ul de restart in loc de un simplu

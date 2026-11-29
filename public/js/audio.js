@@ -80,12 +80,8 @@ function connect3lasAudioStream() {
         }
         // Aplica volumul curent imediat ce playerul e initializat
         const applyVol = () => {
-          if (liveAudioPlayer?.Player) {
-            const vol = parseInt(document.getElementById('pcVolValue').textContent) / 100
-            liveAudioPlayer.Player.Volume = vol
-          } else {
-            setTimeout(applyVol, 50)
-          }
+          if (liveAudioPlayer?.Player) applyCurrentVolume()
+          else setTimeout(applyVol, 50)
         }
         setTimeout(applyVol, 50)
       },
@@ -114,6 +110,7 @@ function connectMseAudioStream() {
   try {
     const logger = { Log: (msg) => { console.log('AAC-MSE:', msg) } }
     liveAudioPlayer = new AacMsePlayer(logger)
+    applyCurrentVolume()          // playerul AAC porneste cu volum 1.0 (100%) -> volumul de pe glisor
 
     liveAudioPlayer.onPlaying = () => { mseAudioFailures = 0 }
     liveAudioPlayer.onFatal = () => {
@@ -191,6 +188,14 @@ function togglePlay() {
     audio.load()
     liveAudioPlayer = null
   }
+}
+
+// Volumul de pe glisor (sau 0 pe mute) aplicat playerului curent (MP3 / 3LAS sau AAC / MSE).
+// Apelat de fiecare data cand se creeaza un player: altfel porneste la 100%.
+function applyCurrentVolume() {
+  if (!liveAudioPlayer?.Player) return
+  const val = parseInt(document.getElementById('pcVolValue')?.textContent)
+  liveAudioPlayer.Player.Volume = isMuted ? 0 : (Number.isFinite(val) ? val : 100) / 100
 }
 
 function updateVolume(val) {

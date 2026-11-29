@@ -11,7 +11,12 @@ const crypto = require('crypto')
 // pentru acelasi URL). Se pastreaza ultimele MAX_FILES fisiere (LRU).
 const EXT_BY_TYPE = { jpeg: 'jpg', png: 'png', webp: 'webp' }
 const MAX_FILES = 60
+// Limite (ruta e publica): fara ele oricine putea urca 60 x 4 MB in memorie
+const MAX_STORE_BYTES = 24 * 1024 * 1024   // total in memorie
+const MAX_IMAGE_B64   = 600 * 1024         // ~450 KB pe imagine (512 px JPEG are ~50-150 KB)
+const MAX_IMAGES      = 8                  // clientul trimite 6 marimi (96..512)
 const store = new Map()   // nume fisier -> { buf, mime }
+let storeBytes = 0
 
 function sanitizeName(name) {
   const clean = String(name || '')
@@ -23,16 +28,22 @@ function sanitizeName(name) {
 }
 
 function putArtwork(file, buf, mime) {
-  store.delete(file)              // re-inserat = cel mai recent
+  const old = store.get(file)
+  if (old) { storeBytes -= old.buf.length; store.delete(file) }   // re-inserat = cel mai recent
   store.set(file, { buf, mime })
-  while (store.size > MAX_FILES) store.delete(store.keys().next().value)
+  storeBytes += buf.length
+  while (store.size > MAX_FILES || storeBytes > MAX_STORE_BYTES) {
+    const k = store.keys().next().value
+    storeBytes -= store.get(k).buf.length
+    store.delete(k)
+  }
 }
 
 function registerMediaSession(app) {
-  app.post('/api/media-session-artwork', express.json({ limit: '4mb' }), (req, res) => {
+  app.post('/api/media-session-artwork', express.json({ limit: '2mb' }), (req, res) => {
     try {
       const { name, images } = req.body || {}
-      if (!Array.isArray(images) || !images.length) {
+      if (!Array.isArray(images) || !images.length || images.length > MAX_IMAGES) {
         return res.status(400).json({ error: 'no images' })
       }
       const safeName = sanitizeName(name)
@@ -41,6 +52,7 @@ function registerMediaSession(app) {
       for (const img of images) {
         const size = parseInt(img && img.size, 10)
         const dataUrl = String((img && img.dataUrl) || '')
+        if (dataUrl.length > MAX_IMAGE_B64) continue
         const match = dataUrl.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/)
         if (!size || size < 16 || size > 2048 || !match) continue
         const buf = Buffer.from(match[2], 'base64')

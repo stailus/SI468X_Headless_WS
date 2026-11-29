@@ -1,8 +1,8 @@
-// fm.js — FM tuning, seek, signal, AF, presets statii, fallback artwork
-// Variabile globale (in main.js): fmFreqKHz, fmStationsDb, fmSeekDirection,
+// fm.js — FM tuning, seek, signal, AF, fallback artwork
+// Variabile globale (in main.js): fmFreqKHz, fmSeekDirection,
 // lastFmSignal, lastFmSignalAt, lastFmIdentityAt, lastFmIdentityValue, currentMode
 // Functii externe: wsSend, themeColor, resetFmRdsUI, drawFmSpectrum,
-// updateFmFreqDisplay, applyFmStationPreset, setFmFallbackArtwork, markActiveServiceInList
+// updateFmFreqDisplay, setFmFallbackArtwork, markActiveServiceInList
 
 function usefulArtworkText(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim()
@@ -13,34 +13,8 @@ function slugForArtwork(value) {
   return usefulArtworkText(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 }
 
-function freqToKhz(value) {
-  const num = Number(value)
-  return Number.isFinite(num) ? Math.round(num * 10) * 100 : null
-}
-
 function clampFmKhz(khz) {
   return Math.max(FM_MIN_KHZ, Math.min(FM_MAX_KHZ, khz))
-}
-
-async function loadFmStationsDb() {
-  try {
-    const response = await fetch('/data/fm-stations.json', { cache: 'no-cache' })
-    if (!response.ok) throw new Error(`fm station db ${response.status}`)
-    const stations = await response.json()
-    fmStationsDb = Array.isArray(stations) ? stations : []
-    fmStationsByKHz = new Map()
-    fmStationsDb.forEach(station => {
-      const khz = freqToKhz(station.frequency)
-      if (khz) fmStationsByKHz.set(khz, station)
-    })
-    applyFmStationPreset(fmFreqKHz)
-  } catch (err) {
-    console.warn('FM station DB failed:', err)
-  }
-}
-
-function getFmStationPreset(khz) {
-  return fmStationsByKHz.get(clampFmKhz(khz)) || null
 }
 
 function currentFmIdentity() {
@@ -49,35 +23,6 @@ function currentFmIdentity() {
   const ps = usefulArtworkText(document.getElementById('fmStationTitle')?.textContent)
     || usefulArtworkText(document.getElementById('fmPS')?.textContent)
   return `${pi}|${ps}`.toUpperCase()
-}
-
-function applyFmStationPreset(khz) {
-  const station = getFmStationPreset(khz)
-  if (!station) return false
-
-  const name = usefulArtworkText(station.name)
-  const pi = usefulArtworkText(station.pi)
-  const titleEl = document.getElementById('fmStationTitle')
-  const psEl = document.getElementById('fmPS')
-  const piEl = document.getElementById('fmPI')
-  const piGrid = document.getElementById('fmPIGrid')
-
-  if (name) {
-    if (titleEl) titleEl.textContent = name
-    if (psEl) psEl.textContent = name
-    document.getElementById('headerEnsemble').textContent = name
-  }
-  if (pi) {
-    if (piEl) {
-      piEl.dataset.pi = pi
-      updateFmdxLink()
-    }
-    if (piGrid) piGrid.textContent = pi
-  }
-
-  setFmFallbackArtwork()
-  window.Si468xMediaSession?.update?.()
-  return true
 }
 
 const ARTWORK_FONT = 'Arial, Helvetica, sans-serif'
@@ -216,7 +161,7 @@ function updateFmdxLink() {
   const el = document.getElementById('fmPI')
   if (!el) return
   const freq = (fmFreqKHz / 1000).toFixed(1)
-  const pi = el.dataset.pi || ''
+  const pi = String(el.dataset.pi || '').replace(/[^0-9A-Fa-f?]/g, '')
   const url = `https://maps.fmdx.org/#qth=${fmdxLat},${fmdxLon}&freq=${freq}${pi ? '&findPi=' + pi : ''}`
   const a = el.querySelector('a')
   if (a) { a.href = url; a.textContent = pi || '-' }
@@ -267,7 +212,6 @@ function tuneFmTo(khz, options = {}) {
   updateFmFreqDisplay(fmFreqKHz)
   drawFmSpectrum()
   resetFmRdsUI()
-  applyFmStationPreset(fmFreqKHz)
   wsSend({ type: 'setFmFreq', freq: fmFreqKHz })
   if (options.focusInput) {
     const inp = document.getElementById('fmFreqInput')
@@ -339,13 +283,25 @@ function updateFmSignal(data) {
     const el = document.getElementById('fmSNRVal')
     if (el) el.textContent = snr.toFixed(0) + ' dB'
   }
-  // Stereo/Mono indicator
+  // Stereo/Mono: PILOT = postul emite stereo; BLEND (0-100 %) = cat stereo reda efectiv cipul.
+  // Pe semnal slab cipul trece singur pe mono, chiar daca pilotul e prezent.
   if (data.PILOT !== undefined) {
-    const isStereo = data.PILOT === '1'
+    const pilot = data.PILOT === '1'
+    const blend = parseInt(data.BLEND)
     const badge = document.getElementById('fmStereoBadge')
     const mono  = document.getElementById('fmMonoText')
-    if (badge) badge.style.display = isStereo ? 'inline-block' : 'none'
-    if (mono)  mono.style.display  = isStereo ? 'none' : 'inline-block'
+    let stereoTxt = null, monoTxt = t('audio_mono')
+    if (pilot) {
+      if (isNaN(blend) || blend >= 90) stereoTxt = t('audio_stereo')
+      else if (blend > 10)             stereoTxt = t('audio_stereo') + ' ' + blend + '%'
+      else                             monoTxt = t('mono_weak')
+    }
+    const set = (el, t) => { if (el && t && el.textContent !== t) el.textContent = t }
+    if (badge) { badge.style.display = stereoTxt ? 'flex' : 'none'; set(badge, stereoTxt) }
+    if (mono)  { mono.style.display  = stereoTxt ? 'none' : 'flex'; set(mono, monoTxt) }
+    const tip = pilot ? 'Station broadcasts stereo; receiver plays ' + (isNaN(blend) ? '?' : blend) + '% stereo (reduced on weak signals)' : 'Station broadcasts mono'
+    if (badge) badge.title = tip
+    if (mono)  mono.title = tip
   }
   if (data.MULT !== undefined) {
 	const el = document.getElementById('fmMultVal')
@@ -459,7 +415,7 @@ function updateFmFavUI() {
   if (star) {
     star.classList.toggle('active', isFav)
     star.innerHTML = isFav ? '&#9733;' : '&#9734;'
-    star.title = isFav ? 'Remove favorite' : 'Add favorite'
+    star.title = isFav ? t('remove_favorite') : t('add_favorite')
   }
   const list = document.getElementById('fmFavList')
   if (!list) return
@@ -491,7 +447,7 @@ function updateFmFavUI() {
     name.textContent = f.name || ''
     const del = document.createElement('span')
     del.className = 'fm-fav-del'
-    del.title = 'Remove favorite'
+    del.title = t('remove_favorite')
     del.textContent = '\u2715'
     del.onclick = (e) => { e.stopPropagation(); removeFmFav(f.khz) }
     row.append(logo, freq, name, del)

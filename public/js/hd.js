@@ -41,6 +41,8 @@ function updateHDStatus(hd) {
   if (!programs) return
 
   const isDigital = hd.digital //&& hd.audAcq
+  renderHdInfoGrid()
+  if (typeof hdMapSetDigital === 'function') hdMapSetDigital(!!isDigital)   // MAP / harta doar cu HD prins
 
   // cand se pierde semnalul digital, titlul mare revine la PS analogic;
   // daca PS nu a venit inca (ex. imediat dupa tune), punem '-' ca sa nu
@@ -73,7 +75,7 @@ function updateHDStatus(hd) {
   for (let i = 0; i < 8; i++) {
     if (hd.subs & (1 << i)) {
       const label = `${i + 1}`
-      const tip = [hdSigList[i + 1], hdPtyName(i + 1)].filter(Boolean).join(' \u00b7 ').replace(/"/g, '&quot;')
+      const tip = [hdSigList[i + 1], hdPtyName(i + 1)].filter(Boolean).join(' \u00b7 ').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
       btns.push(`<button class="btn${hdActiveProgram === i ? ' active' : ''}" title="${tip}"
         style="font-size:9px; padding:4px 8px;" 
         onclick="selectHDProgram(${i})">${label}</button>`)
@@ -95,6 +97,7 @@ function selectHDProgram(prog) {
     subEl.textContent = hdSubLine(progNum)
   }
   setFmRtText('-')
+  updateHDStationTitle()
   document.querySelectorAll('#hdPrograms .btn').forEach((btn, i) => {
     btn.classList.toggle('active', parseInt(btn.textContent) - 1 === prog)
   })
@@ -110,10 +113,63 @@ function updateHDActiveProgram(prog) {
 }
 
 // Randul 2 din caseta HD: "HD2 – Air1 · Top 40"
+// Randul 2 din caseta de text: numele canalului (HDn e in titlu, genul in grila)
 function hdSubLine(progNum) {
-  const name = hdSigList[progNum] || ''
-  const pty  = (typeof hdPtyName === 'function') ? hdPtyName(progNum) : ''
-  return 'HD' + progNum + (name ? ' \u2013 ' + name : '') + (pty ? ' \u00b7 ' + pty : '')
+  return hdSigList[progNum] || '-'
+}
+
+// AUDIO ERRORS in grila HD (rata calculata de server din contoarele FW, vezi $S)
+function hdGridErrUpdate() {
+  const el = document.getElementById('hdGridErr')
+  if (!el) return
+  const q = (typeof hdSigQ !== 'undefined') ? hdSigQ : null
+  let v = '-'
+  if (q && q.aerrs !== null && q.aerrs !== undefined) {
+    const sum = (parseFloat(q.aerrs) || 0) + (parseFloat(q.eerrs) || 0)
+    v = (sum === 0 ? '0' : sum.toFixed(1)) + ' /s'
+  }
+  if (el.textContent !== v) { el.textContent = v; el.style.color = (v !== '-' && v !== '0 /s') ? '#f39c12' : '' }
+}
+
+// Indicativul statiei: din SIS (numele scurt HD), altfel din PI-ul RBDS
+function hdCallsign() {
+  let c = String((hdStationInfo && hdStationInfo.callsign) || '').trim().toUpperCase()
+  c = c.replace(/[-\s]?(FM|HD\d?)$/, '')
+  if (/^[KW][A-Z]{2,3}$/.test(c)) return c
+  if (typeof RDS_REGION !== 'undefined' && RDS_REGION === 'rbds' && typeof rbdsCallsign === 'function') {
+    const pi = (typeof rdsExtra !== 'undefined' && rdsExtra && rdsExtra.pi) || ''
+    const r = rbdsCallsign(pi)
+    if (r) return r
+  }
+  return ''
+}
+
+// Grila de jos: cu HD prins aratam informatiile HD in locul celor RDS analogice
+function renderHdInfoGrid() {
+  const rdsG = document.getElementById('rdsInfoGrid')
+  const hdG  = document.getElementById('hdInfoGrid')
+  if (!rdsG || !hdG) return
+  rdsG.style.display = hdDigital ? 'none' : ''
+  hdG.style.display  = hdDigital ? '' : 'none'
+  if (!hdDigital) return
+  const progNum = hdActiveProgram + 1
+  const set = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== v) { el.textContent = v; el.title = v } }
+  set('hdGridGenre',   hdPtyName(progNum) || '-')
+  const st = hdLastStatus || {}
+  set('hdGridCdnr',  st.cdnr ? st.cdnr + ' dB-Hz' : '-')
+  // mod de serviciu (MP1/MP3...) + canalul programului ascultat (AN649 CODEC_MODE)
+  const ch = { 0: 'P1', 10: 'SPS', 13: 'P3', 1: 'All-digital', 3: 'All-digital' }[st.codec]
+  set('hdGridMode', [st.psMode ? 'MP' + st.psMode : '', ch || ''].filter(Boolean).join(' · ') || '-')
+  hdGridErrUpdate()
+  // DAAI (FW nou): 0..15.75 (brut 0..63) -> procent, afisat ca bara in degrade
+  const bar = document.getElementById('hdAudioBar')
+  if (bar) {
+    const pct = (typeof st.daai === 'number') ? Math.round(st.daai * 4 / 63 * 100) : null
+    const m = bar.querySelector('.hd-level-mask'), t = bar.querySelector('.hd-level-val')
+    if (m) m.style.width = (pct === null ? 100 : 100 - pct) + '%'
+    const txt = pct === null ? '-' : pct + '%'
+    if (t && t.textContent !== txt) t.textContent = txt
+  }
 }
 
 function updateSubchannel() {
@@ -130,9 +186,11 @@ function updateHDStationTitle() {
   if (!titleEl) return
   if (hdDigital) {
     const progNum = hdActiveProgram + 1
-    const name = hdSigList[progNum]
-    titleEl.textContent = name ? ('HD' + progNum + ' \u2013 ' + name) : ('HD' + progNum)
+    // stil american: "WQHT-HD3"; numele canalului apare in caseta de text
+    const call = hdCallsign()
+    titleEl.textContent = call ? (call + '-HD' + progNum) : ('HD' + progNum)
   }
+  renderHdInfoGrid()
   // daca nu e digital, titlul ramane PS-ul setat din handleMessage (fmPS)
 }
 
@@ -148,7 +206,7 @@ function setHDTextBox(isHD) {
     }
     setFmRtText(hdCurrentTitle || hdCurrentArtist ? (hdCurrentArtist && hdCurrentTitle ? hdCurrentArtist + ' \u2013 ' + hdCurrentTitle : hdCurrentTitle || hdCurrentArtist) : '-')
   } else {
-    if (labelEl) labelEl.textContent = 'Radio Text'
+    if (labelEl) labelEl.textContent = t('radio_text')
     if (subEl) { subEl.textContent = '-'; subEl.style.display = 'none' }
     hdCurrentTitle = ''
     hdCurrentArtist = ''
@@ -174,6 +232,7 @@ let hdAlertInfo   = null   // { id, text, freq, at }
 
 function setHdStationInfo(data) {
   hdStationInfo = data || null
+  updateHDStationTitle()               // indicativul poate veni din SIS
   if (typeof refreshRdsModal === 'function') refreshRdsModal()
 }
 
