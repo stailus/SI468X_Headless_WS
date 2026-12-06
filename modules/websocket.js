@@ -141,6 +141,7 @@ function beginEpgGrab(mode, epgSvc, ws = null, ip = null) {
   // inventarul ultimei descarcari complete pe acest mux -> se asteapta doar obiectele noi
   const known = mode === 'auto' ? (readEpgGrabLog()[state.ensemble]?.manifest || null) : null
   startEpgGrab(epgSvc.id, epgSvc.name, null, known)
+  require('./jmlsvc').yieldSlot()   // Journaline al muxului ocupa aceeasi cale: reporneste dupa SPI
   port.write(`EPGSTART=${epgIdx}\n`)
   epgGrabMode = mode
   epgGrabEnsemble = state.ensemble
@@ -305,6 +306,7 @@ function cancelPendingModeRestore() {
 function setSerialPort(p) {
   port = p
   require('./bws').setPort(p)
+  require('./jmlsvc').setPort(p)
 }
 
 function clearFmUiState() {

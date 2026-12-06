@@ -86,6 +86,7 @@ function start(svc) {
            dirTid: null, dirSegs: new Map(), dirLast: -1, entries: null, period: 0,
            bodies: new Map(), bytes: 0, done: 0, total: 0, t0: Date.now() }
   info(`BWS: download started — ${svc.name} (SID ${svc.sid}) mux ${state.ensemble}`)
+  require('./jmlsvc').yieldSlot()   // Journaline al muxului ocupa aceeasi cale: reporneste dupa BWS
   port.write(`EPGSTART=${idx}\n`)
   broadcast(statusMsg())
   // oprire daca s-a schimbat muxul / modul / a pornit o scanare; limita de siguranta
