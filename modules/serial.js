@@ -1687,6 +1687,7 @@ function epgTrackPacket(pkt) {
         info(`EPG carousel: ${r.entries.size} objects (programme ${n('pi')}, service info ${n('si')}, groups ${n('gi')}, images ${n('img')}, other ${n('other')}), period ${Math.round(r.periodMs / 1000)}s` +
              (t.known ? ` — new/changed: ${t.needed.size}` : ''))
         t.total = -1   // forteaza retrimiterea progresului (cu tipurile)
+        if (!t.tDir) t.tDir = Date.now()   // de aici se numara rotatiile (directorul poate veni tarziu)
         if (t.needed.size === 0) {
           t.ended = true; t.total = 0
           info('EPG carousel unchanged since last download — nothing to fetch')
@@ -1719,7 +1720,10 @@ function epgTrackPacket(pkt) {
     t.ended = true
     info(`EPG carousel complete: ${done}/${t.total} in ${Math.round((Date.now() - t.t0) / 1000)}s`)
     setImmediate(() => require('./websocket').onEpgCarouselEnd('complete'))
-  } else if (t.periodMs && Date.now() - t.t0 > Math.max(180000, 3 * t.periodMs)) {
+  } else if (t.periodMs && Date.now() - (t.tDir || t.t0) > Math.max(180000, 3 * t.periodMs) &&
+             Date.now() - (t.lastGain || 0) > t.periodMs) {
+    // 3 rotatii de la director si o rotatie intreaga fara nimic nou: ce lipseste nu mai vine
+    // (cat timp vin obiecte / segmente noi se continua; limita de 30 min ramane in websocket.js)
     t.ended = true
     info(`EPG carousel incomplete after 3 rotations: ${done}/${t.total}`)
     setImmediate(() => require('./websocket').onEpgCarouselEnd('incomplete'))
