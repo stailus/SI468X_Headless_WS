@@ -10,6 +10,7 @@
 
 ### Fixed
 - FM: the favourite star stands before the station name, so it stays in place (after the name it moved with every word of stations that scroll text through the PS).
+- install-service.sh: the service gets the newest Node.js the user has (and refuses one older than 18, which express 5 needs). It took the first one found: on Raspbian Buster the old Node 10 from apt in /usr/bin instead of the newer one the user's shell runs, and the service failed at start (`SyntaxError: Unexpected token .`).
 - EPG window: the "now" line is drawn where the programmes are (it was placed outside the scrolling grid, so it was never where one looked), with the browser's time in the hours row above it, moved every 30 s. The hours row itself had no height (empty); it now shows and follows the grid when it scrolls sideways, at the grid's full width.
 
 ## 2.2.0 — 04/12/2026

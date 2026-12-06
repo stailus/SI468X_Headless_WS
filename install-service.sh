@@ -29,12 +29,31 @@ RUN_USER="${SUDO_USER:-$(stat -c %U "$APP_DIR")}"
 [ "$RUN_USER" = "root" ] && RUN_USER="$(stat -c %U "$APP_DIR")"
 RUN_GROUP="$(id -gn "$RUN_USER")"
 
-# node: look in the user's PATH (works with nvm too), then common locations
-NODE_BIN="$(sudo -u "$RUN_USER" -i bash -lc 'command -v node' 2>/dev/null || true)"
-for c in "$NODE_BIN" /usr/bin/node /usr/local/bin/node; do
-  [ -n "$c" ] && [ -x "$c" ] && { NODE_BIN="$c"; break; }
-done
-[ -x "$NODE_BIN" ] || { echo "Node.js not found for user $RUN_USER. Install it first (e.g. sudo apt install nodejs npm)"; exit 1; }
+# node: the newest one this user has. Several can be installed (an old one from apt in /usr/bin,
+# a newer one from nvm or nodejs.org that only the user's interactive shell finds): taking the
+# first found gave the service Node 10 on Raspbian Buster, which cannot run the server.
+NODE_MIN=18                       # express 5 needs Node 18
+UHOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
+CANDS="$(sudo -u "$RUN_USER" -i bash -lc 'command -v node' 2>/dev/null || true)
+$(sudo -u "$RUN_USER" -i bash -ic 'command -v node' 2>/dev/null | tail -1 || true)
+$(ls -d "$UHOME"/.nvm/versions/node/*/bin/node 2>/dev/null || true)
+$(ls -d /usr/local/lib/nodejs/*/bin/node /opt/node*/bin/node 2>/dev/null || true)
+/usr/local/bin/node
+/usr/bin/node"
+NODE_BIN=""; BEST=0
+while IFS= read -r c; do
+  [ -n "$c" ] && [ -x "$c" ] || continue
+  v="$("$c" -v 2>/dev/null | sed 's/^v//')"; major="${v%%.*}"
+  case "$major" in ''|*[!0-9]*) continue ;; esac
+  if [ "$major" -gt "$BEST" ]; then BEST="$major"; NODE_BIN="$c"; fi
+done <<< "$CANDS"
+if [ -z "$NODE_BIN" ]; then
+  echo "Node.js not found for user $RUN_USER. Install Node $NODE_MIN or newer first (nodejs.org, NodeSource or nvm)."; exit 1
+fi
+if [ "$BEST" -lt "$NODE_MIN" ]; then
+  echo "Node.js $("$NODE_BIN" -v) at $NODE_BIN is too old: the server needs Node $NODE_MIN or newer."
+  echo "Install a newer one (nodejs.org, NodeSource or nvm) and run this again."; exit 1
+fi
 
 # Extra groups: dialout (serial), audio (sound card) - only if they exist
 EXTRA_GROUPS=""
