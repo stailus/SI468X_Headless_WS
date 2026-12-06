@@ -1551,7 +1551,7 @@ html .layout .rt-box, html .layout.fm-mode .rt-box { height: auto; min-height: 8
 .layout, .layout.fm-mode { padding: 16px 24px; }
 
 /* "now playing": numele postului mare si subtire, textul mare */
-html .layout .station-name, html .layout.fm-mode .col-center.fm-only .station-name { font-family: var(--font-ui); font-size: 44px; font-weight: 400; line-height: 1.25; letter-spacing: 0; padding-bottom: 2px; margin-bottom: -6px; }  /* line-height mare: overflow:hidden din base taia literele cu codita (g, p, y) */
+html .layout .station-name, html .layout.fm-mode .col-center.fm-only .station-name { font-family: var(--font-ui); font-size: 44px; font-weight: 400; line-height: 1.25; letter-spacing: 0; padding-bottom: 2px; margin-bottom: 0; }  /* line-height mare: overflow:hidden din base taia literele cu codita (g, p, y) */
 html .layout .rt-text, html .layout.fm-mode #fmRT { font-family: var(--font-ui); font-size: 21px; font-weight: 400; line-height: 1.35; color: var(--text-bright); }
 @media (max-width: 600px) {
   html .layout .station-name, html .layout.fm-mode .col-center.fm-only .station-name { font-size: 32px; }
@@ -1747,3 +1747,313 @@ html #serviceInfo .svc-info-row > .badge {
   html .build-badge { font-size: 12px; }
   html .header-status { font-size: 13px; }
 }
+
+/* ===== Ensemble: EId / ECC / CU, randurile SPI si WEB ===== */
+.ensemble-meta { font-size: 12px; color: var(--text-dim); }
+.ensemble-meta .ensemble-id { font-size: 12px; letter-spacing: 0.8px; }
+.mux-data { gap: 6px; margin-top: 10px; }
+.mux-data:has(.mux-row:not([style*="none"])) { border-top: 1px solid var(--border); padding-top: 10px; }
+.mux-row { gap: 10px; }
+.mux-info { font-size: 12px; color: var(--text-dim); }
+.signal-graph-header .lock-label { font-size: 11px; margin-right: 6px; }
+
+/* ===== DAB desktop: starea semnalului sub grafic, in acelasi card; frecventa si Ensemble pe doua randuri
+   rand 1-2: frecventa | grafic + CNR/SNR/Quality/FIC (lat) | Ensemble (cu SPI / WEB)
+   rand 3: band scan · rand 4: now playing | servicii ===== */
+@media (min-width: 1001px) {
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1),
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(2) { grid-row: 1 / span 2; min-height: 0; }
+  .layout:not(.fm-mode) > .signal-graph-wrap { grid-row: 1; min-height: 0; padding-bottom: 2px;
+    border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .layout:not(.fm-mode) > .signal-graph-wrap canvas { min-height: 64px; }
+  .layout:not(.fm-mode) > .col-left > .signal-status-panel { grid-column: 2 / span 2; grid-row: 2; margin-top: -14px;
+    border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding: 8px 16px 12px; min-height: 0; }
+  .layout:not(.fm-mode) > .col-left > .signal-status-panel::before { display: none; }
+  .layout:not(.fm-mode) > .col-left > .signal-status-panel .signal-status-title { display: none; }
+  .layout:not(.fm-mode) > .col-left > .signal-status-panel .signal-section { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 32px; margin: 0; }
+  .layout:not(.fm-mode) > .col-left > .signal-status-panel .sig-row { margin: 0 !important; padding: 0; }
+  .layout:not(.fm-mode) > .scan-panel { grid-row: 3; }
+  .layout:not(.fm-mode) > .col-center,
+  .layout:not(.fm-mode) > .col-services { grid-row: 4; }
+  .layout:not(.fm-mode) > .panel:not(.scan-panel) { grid-row: 5; }
+  /* frecventa: canalul mare, MHz dedesubt */
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-channel { font-size: 34px !important; font-weight: 700; color: var(--accent); letter-spacing: 0.5px; line-height: 1; margin-bottom: 4px; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-freq { font-size: 16px !important; font-weight: 500; color: var(--text-dim); }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-freq span { font-size: 12px; margin-left: 3px; }
+  /* Ensemble: SPI / WEB jos in card */
+  .layout:not(.fm-mode) > .col-left > .ensemble-panel { display: flex; flex-direction: column; }
+  .layout:not(.fm-mode) > .col-left > .ensemble-panel .mux-data { margin-top: auto; }
+}
+
+/* EPG acum / urmeaza sub numele postului */
+.epg-now { font-size: 13px; color: var(--text-dim); margin-top: 8px; }
+.epg-now:hover { color: var(--text); }
+.epg-now .epg-now-tag { font-size: 11px; font-weight: 600; color: var(--accent); margin-right: 4px; }
+.epg-now .epg-now-lbl { color: var(--text-dim); }
+.epg-now .epg-now-time { font-variant-numeric: tabular-nums; color: var(--text-bright); }
+
+/* fara eticheta "Now Playing" / "FM Radio" deasupra numelui (DAB si FM); butonul play aliniat cu numele */
+.layout:not(.fm-mode) .col-center.dab-only .now-playing-label,
+.layout.fm-mode .col-center.fm-only .now-playing-label { display: none; }
+
+/* DAB desktop, frecventa: sagetile de o parte si de alta a canalului mare; click pe canal deschide
+   lista (selectul e transparent peste el), fara textul repetat "12D — 229.072 MHz" */
+@media (min-width: 1001px) {
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px;
+    grid-template-rows: auto 1fr; column-gap: 8px; align-items: center; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .panel-title { grid-column: 1 / -1; grid-row: 1; align-self: start; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .tune-controls { display: contents; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { grid-column: 2; grid-row: 2; margin: 0 !important; padding: 6px 0 !important;
+    border-radius: 8px; position: relative; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-prev { grid-column: 1; grid-row: 2; width: 36px; height: 36px; min-width: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-next { grid-column: 3; grid-row: 2; width: 36px; height: 36px; min-width: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) #tuneSelect { grid-column: 2; grid-row: 2; align-self: stretch; height: auto !important;
+    width: 100%; opacity: 0; cursor: pointer; z-index: 1; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1):has(#tuneSelect:hover) .tune-big { background: rgba(var(--accent-rgb), 0.08); border-color: var(--accent); }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1):has(#tuneSelect:focus-visible) .tune-big { outline: 1px solid var(--accent); }
+}
+
+/* "Locked" in stilul titlurilor (nu text mic, cu litere mici) */
+html .signal-graph-header .lock-label { font-family: var(--font-display); font-size: 13px; font-weight: 600; letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--text-dim); margin-right: 8px; }
+
+/* DAB: valoarea de langa titlu cu acelasi font si aceeasi marime ca "SIGNAL STRENGTH" */
+html .layout > .signal-graph-wrap .signal-graph-value { font-family: var(--font-display); font-size: 13px; font-weight: 600;
+  letter-spacing: 1.2px; line-height: inherit; margin-top: 0; color: var(--accent); }
+html .layout > .signal-graph-wrap .signal-graph-value span { font-size: 13px; font-weight: 600; letter-spacing: 1.2px; margin-left: 4px; }
+html .layout > .signal-graph-wrap .signal-graph-header { align-items: center; }
+
+/* ===== Ensemble: tara/EId/ECC, servicii, bara de capacitate, SPI/WEB mereu prezente ===== */
+.ensemble-svcs { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.cap-mini { margin-top: 10px; }
+.cap-mini-bar { height: 12px; border-radius: 4px; background: rgba(255,255,255,0.07); }
+.cap-mini-bar > span { border-right: 1px solid rgba(0,0,0,0.45); }
+.cap-mini-foot { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+.cap-mini:hover .cap-mini-open { color: var(--accent); }
+.cap-mini:hover .cap-mini-bar { outline: 1px solid var(--accent); outline-offset: 1px; }
+.status-chip.off { opacity: 0.45; border-color: var(--border); color: var(--text-dim); background: transparent; }
+.mux-row:has(.status-chip.off) .mux-info { opacity: 0.6; }
+@media (min-width: 1001px) {
+  .layout:not(.fm-mode) > .col-left > .ensemble-panel .ensemble-name { font-size: 20px !important; }
+  .layout:not(.fm-mode) > .col-left > .ensemble-panel .mux-data { margin-top: auto; }
+}
+/* cardul Ensemble compact: incape in randul de sus fara sa-l mareasca */
+.ensemble-panel .mux-data { gap: 3px; margin-top: 6px; }
+.ensemble-panel .mux-data:has(.mux-row:not([style*="none"])) { padding-top: 6px; }
+.ensemble-panel .mux-row > .status-chip { padding: 0 7px; font-size: 10px; line-height: 17px; min-width: 30px; text-align: center; }
+.ensemble-panel .mux-info { font-size: 11px; }
+.ensemble-panel .cap-mini { margin-top: 7px; }
+.ensemble-panel .cap-mini-foot { margin-top: 2px; }
+.ensemble-panel .ensemble-meta, .ensemble-panel .ensemble-svcs { font-size: 11px; line-height: 1.45; margin-top: 0; }
+@media (min-width: 1001px) {
+  .layout:not(.fm-mode) > .col-left > .ensemble-panel .ensemble-name { font-size: 18px !important; margin-bottom: 1px; }
+}
+
+/* butonul play: patrat cu colturi rotunjite (ca la FM-DX), sus aliniat cu numele postului */
+@media (min-width: 1001px) {
+  html .layout .play-btn { width: 80px; height: 80px; border-radius: 14px; align-self: flex-start; margin-top: 13px; }
+  html .layout .play-btn svg { width: 26px; height: 26px; }
+  /* DAB si FM: butonul cat numele + randul de cipuri (fara randul cu short name) */
+  html .layout .col-center .player-heading { align-items: flex-start; }
+  html .layout .col-center .play-btn { width: 69px; height: 69px; margin-top: 14px; }
+  html .layout .col-center .play-btn svg { width: 22px; height: 22px; }
+  html .layout .play-btn:hover { filter: brightness(1.08); }
+  html .layout .player-heading { gap: 20px; }
+}
+
+/* DAB+ / DAB ca un cip plin, aceeasi forma si inaltime ca SLS / DLS */
+html .layout:not(.fm-mode) .col-center.dab-only .audio-type-badge { font-family: var(--font-display); font-size: 12px; font-weight: 700;
+  letter-spacing: 0.3px; line-height: normal; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--bg, #15181c); }
+/* linia EPG porneste din stanga, sub butonul play (buton 76px + spatiu 20px) */
+@media (min-width: 1001px) {
+  html .layout:not(.fm-mode) .col-center.dab-only .epg-now { margin-left: -89px; margin-top: 10px; }
+}
+/* imaginea SLS mai mare, pana la caseta DLS (inaltimea blocului cu numele + volumul), 4:3 pastrat.
+   Inaltime fixa: daca ar urma inaltimea blocului, imaginea mai lata ar ingusta blocul si l-ar inalta. */
+@media (min-width: 1001px) {
+  html .layout:not(.fm-mode) .col-center.dab-only #slideshow { height: 186px !important; width: 248px !important; }
+}
+
+/* ===== DAB pe telefon (<= 760px), ca o aplicatie: patru file jos (mobile.js pune body.m-b si
+   body.m-tab-<fila>). Player: doar playerul. Services: lista. Signal:
+   frecventa, graficul, CNR / SNR / Quality / FIC, band scan. Ensemble: tot cardul Ensemble. ===== */
+@media (max-width: 760px) {
+  body.m-b .layout:not(.fm-mode) { display: flex !important; flex-direction: column;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body.m-b:not(.m-tab-player) .layout:not(.fm-mode) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  body.m-b .layout:not(.fm-mode) > .col-left.dab-only { display: contents !important; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) { order: 1; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap { order: 2; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .signal-status-panel { order: 3; }
+  body.m-b .layout:not(.fm-mode) > .scan-panel { order: 4; }
+  body.m-b .layout:not(.fm-mode) > .col-center { order: 5; }
+  body.m-b .layout:not(.fm-mode) > .col-services { order: 6; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .ensemble-panel { order: 7; }
+
+  /* ce se vede in fiecare fila */
+  body.m-b .layout:not(.fm-mode) > :is(.signal-graph-wrap, .col-center.dab-only, .col-services.dab-only, .scan-panel.dab-only),
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel { display: none !important; }
+  body.m-b.m-tab-signal .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) { display: grid !important; }
+  body.m-b.m-tab-signal .layout:not(.fm-mode) > .signal-graph-wrap { display: block !important; }
+  body.m-b.m-tab-player .layout:not(.fm-mode) > .col-center.dab-only { display: flex !important; }
+  body.m-b.m-tab-services .layout:not(.fm-mode) > .col-services.dab-only { display: flex !important; }
+  body.m-b.m-tab-signal .layout:not(.fm-mode) > .col-left > .signal-status-panel,
+  body.m-b.m-tab-signal .layout:not(.fm-mode) > .scan-panel.dab-only,
+  body.m-b.m-tab-ensemble .layout:not(.fm-mode) > .col-left > .ensemble-panel { display: block !important; }
+
+  /* frecventa: un rand ◀ 10B / 211.648 MHz ▶; click pe canal -> lista de canale */
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) { grid-template-columns: 44px minmax(0, 1fr) 44px;
+    column-gap: 8px; align-items: center; padding: 8px 10px; min-height: 0 !important; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .panel-title { display: none; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .tune-controls { display: contents; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { grid-column: 2; grid-row: 1; margin: 0 !important; padding: 2px 0 !important;
+    display: flex; align-items: baseline; justify-content: center; gap: 10px; position: relative; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-channel { font-size: 26px !important; font-weight: 700; color: var(--accent); margin: 0; line-height: 1.1; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-freq { font-size: 15px !important; font-weight: 500; color: var(--text-dim); }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-freq span { font-size: 11px; margin-left: 2px; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-prev { grid-column: 1; grid-row: 1; width: 44px; height: 40px; min-width: 0; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-next { grid-column: 3; grid-row: 1; width: 44px; height: 40px; min-width: 0; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) #tuneSelect { grid-column: 2; grid-row: 1; align-self: stretch; height: auto !important;
+    width: 100%; opacity: 0; z-index: 1; }
+
+  /* semnal: in Player doar antetul (dBuV + lock, › duce la fila Signal); in Signal si graficul */
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap { padding: 10px 14px; min-height: 0 !important; height: auto !important; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-header { margin: 0; align-items: center; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0; font-size: 11px; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap :is(.signal-graph-value, .lock-indicator) { flex-shrink: 0; white-space: nowrap; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-value { font-size: 15px; margin-left: 10px; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-value span { font-size: 11px; }
+  body.m-b.m-tab-player .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-header { cursor: pointer; }
+  body.m-b.m-tab-player .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-header::after { content: '\203A'; order: 3; margin-left: 10px; color: var(--text-dim); font-size: 18px; line-height: 1; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap canvas { display: none !important; }
+  body.m-b.m-tab-signal .layout:not(.fm-mode) > .signal-graph-wrap canvas { display: block !important; margin-top: 8px; min-height: 90px; }
+  body.m-b .layout:not(.fm-mode) > .col-left > .ensemble-panel { min-height: 0 !important; }
+
+  /* service info: randul "SERVICE INFO ▾", grila doar deschisa */
+  body.m-b .layout:not(.fm-mode) .col-center.dab-only .m-toggle { display: flex; justify-content: space-between; cursor: pointer;
+    font-family: var(--font-display); font-size: 12px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase;
+    color: var(--text-dim); padding: 10px 0 4px; border-top: 1px solid var(--border); margin-top: 6px; }
+  body.m-b .layout:not(.fm-mode) .col-center.dab-only .m-toggle::after { content: '\25BE'; transition: transform 0.2s; }
+  body.m-b.m-open-info .layout:not(.fm-mode) .col-center.dab-only .m-toggle::after { transform: rotate(180deg); }
+  body.m-b:not(.m-open-info) .layout:not(.fm-mode) .col-center.dab-only .svc-info-grid { display: none !important; }
+
+  /* FM: Player = playerul; Stations = frecventa, favorite, AF; Signal = graficul, RDS / SNR, band scan */
+  body.m-b .layout.fm-mode { display: flex !important; flex-direction: column; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body.m-b:not(.m-tab-player) .layout.fm-mode { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  body.m-b .layout.fm-mode > .col-left.fm-only { display: contents !important; }
+  body.m-b .layout.fm-mode > .col-left > .panel:nth-child(1) { order: 1; }
+  body.m-b .layout.fm-mode > .col-services.fm-only { order: 2; position: static !important; }
+  body.m-b .layout.fm-mode > .signal-graph-wrap { order: 3; }
+  body.m-b .layout.fm-mode > .col-left > .panel:nth-child(2) { order: 4; }
+  body.m-b .layout.fm-mode > .scan-panel.fm-only { order: 5; }
+  body.m-b .layout.fm-mode > .col-center.fm-only { order: 6; }
+  body.m-b .layout.fm-mode > :is(.signal-graph-wrap, .col-center.fm-only, .col-services.fm-only, .scan-panel.fm-only),
+  body.m-b .layout.fm-mode > .col-left > .panel { display: none !important; }
+  body.m-b.m-tab-player .layout.fm-mode > .col-center.fm-only { display: flex !important; }
+  body.m-b.m-tab-services .layout.fm-mode > .col-left > .panel:nth-child(1) { display: block !important; }
+  body.m-b.m-tab-services .layout.fm-mode > .col-services.fm-only { display: flex !important; }
+  body.m-b.m-tab-signal .layout.fm-mode > .signal-graph-wrap,
+  body.m-b.m-tab-signal .layout.fm-mode > .col-left > .panel:nth-child(2),
+  body.m-b.m-tab-signal .layout.fm-mode > .scan-panel.fm-only { display: block !important; }
+  body.m-b .layout.fm-mode > .signal-graph-wrap { min-height: 0 !important; height: auto !important; }
+  body.m-b .layout.fm-mode > .signal-graph-wrap canvas { min-height: 90px; }
+  body.m-fm #mTabBar .m-tab[data-tab="ensemble"] { display: none; }
+  #mMini.m-mini-noimg .m-mini-img { display: none; }
+
+  /* filele de jos */
+  body.m-b #mTabBar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 150;
+    background: var(--bg2); border-top: 1px solid var(--border); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+  #mTabBar .m-tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0;
+    color: var(--text-dim); font-family: var(--font-ui); font-size: 11px; padding: 4px 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #mTabBar .m-tab.active { color: var(--accent); }
+  #mTabBar .m-tab.active svg { filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), 0.35)); }
+
+  /* mini-player deasupra filelor (nu si in Player) */
+  body.m-b:not(.m-tab-player) #mMini { display: flex; align-items: center; gap: 10px; position: fixed; left: 8px; right: 8px; z-index: 149;
+    bottom: calc(66px + env(safe-area-inset-bottom)); background: var(--bg3); border: 1px solid var(--border); border-radius: 12px;
+    padding: 6px 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); cursor: pointer; }
+  #mMini .m-mini-img { width: 44px; height: 33px; object-fit: cover; border-radius: 6px; background: #000; flex-shrink: 0; }
+  #mMini .m-mini-text { flex: 1; min-width: 0; }
+  #mMini .m-mini-name { font-size: 15px; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mMini .m-mini-sub { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mMini .m-mini-btn { width: 36px; height: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    background: none; border: 0; color: var(--text); border-radius: 8px; padding: 0; }
+  #mMini .m-mini-play { background: var(--accent); color: var(--bg, #15181c); }
+  #mMini .m-mini-play svg { width: 16px; height: 16px; }
+}
+
+/* antetul pe telefon: cu butonul EPG vizibil iesea din ecran (pagina se latea) */
+@media (max-width: 760px) {
+  html .header #epgBtn { padding: 6px 8px; font-size: 12px; }
+  html .header .btn { padding: 6px 8px; }
+  .header-controls { gap: 6px !important; left: auto !important; right: 10px !important; }
+}
+/* telefon: imaginea SLS si loudness-ul centrate */
+@media (max-width: 760px) {
+  .player-main > div:last-child { display: flex; justify-content: center; width: 100%; }
+  .vol-row .loud-row { justify-content: center; }
+}
+@media (max-width: 380px) {
+  .vol-row .loud-row { gap: 5px; font-size: 11px; }
+  .vol-row .loud-bar { width: 50px; }
+  .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-title { display: none; }
+  body.m-b .layout:not(.fm-mode) > .signal-graph-wrap .signal-graph-value { margin-left: 0; }
+}
+/* telefon: butonul play patrat cu colturi rotunjite, ca pe desktop */
+@media (max-width: 1000px) {
+  html .layout .play-btn { width: 64px; height: 64px; border-radius: 12px; }
+  html .layout .play-btn svg { width: 22px; height: 22px; }
+}
+
+/* butoanele programelor HD (1, 2, 3...): patrate, cat butonul MAP, si pe telefon (altfel .btn le intindea) */
+html #hdPrograms { gap: 5px !important; align-items: center; }
+html #hdPrograms .btn { width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0 !important; border-radius: 6px;
+  font-size: 11px !important; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+html .hd-map-ind { height: 24px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 7px; }
+/* MAP: la hover se coloreaza plin, ca butoanele programelor HD (doar cand e activ; pe ecrane tactile nu) */
+@media (hover: hover) {
+  html .hd-map-ind.on { cursor: pointer; }
+  html .hd-map-ind.on:hover { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+}
+
+/* FM: HD presence in antet, eticheta ca titlurile */
+html .signal-graph-header .sig-hd-label { font-family: var(--font-display); font-size: 13px; font-weight: 600; letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--text-dim); white-space: nowrap; }
+html .signal-graph-header .sig-hd .hd-level-val { font-size: 11px; }
+@media (max-width: 760px) {   /* telefon: HD presence pe randul de dedesubt, pe toata latimea */
+  html .layout.fm-mode > .signal-graph-wrap .signal-graph-header { flex-wrap: wrap; row-gap: 8px; }
+  html .signal-graph-header .sig-hd { flex-basis: 100%; }
+  html .signal-graph-header .sig-hd-label { font-size: 11px; letter-spacing: 0.6px; }
+  html .signal-graph-header .sig-hd .hd-level-bar { width: auto; flex: 1; }
+}
+/* telefon, acord FM: butoanele si campul de frecventa la aceeasi inaltime (40px, usor de atins) */
+@media (max-width: 760px) {
+  html .fm-tune-controls .btn,
+  html .fm-tune-controls #fmFreqInput { height: 40px !important; min-height: 40px !important; box-sizing: border-box;
+    padding-top: 0 !important; padding-bottom: 0 !important; border-radius: 11px !important; }
+  html .fm-tune-controls .btn { flex: 1 1 0; min-width: 0 !important; }
+  html .fm-tune-controls #fmFreqInput { flex: 1.6 1 0; width: auto !important; min-width: 0; }
+}
+
+/* DAB: randul cu short name sub nume nu se mai afiseaza (short name-ul e in tooltip-ul numelui, SID-ul in grila) */
+html .layout:not(.fm-mode) .col-center.dab-only .station-ensemble { display: none; }
+
+/* DAB: canalul se alege cu click pe el -> chenar subtire si sageata in culoarea skin-ului langa canal */
+html .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { border: 1px solid var(--border-strong, var(--border)); border-radius: 10px;
+  transition: border-color 0.2s, background 0.2s; }
+@media (min-width: 1001px) { html .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { padding: 6px 10px !important; } }
+html .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-channel::after { content: ''; display: inline-block; width: 14px; height: 14px;
+  margin-left: 6px; vertical-align: middle; background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* sageata de la muxurile din lista de servicii: chevron clar, verde cand e deschis / la hover */
+.svc-scan-channel-toggle { font-size: 0 !important; width: 18px; height: 18px; flex-shrink: 0; display: inline-block;
+  background: var(--text-dim); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6l6 6-6 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6l6 6-6 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.svc-scan-channel-toggle.open { background: var(--accent); }
+.svc-scan-channel-header:hover .svc-scan-channel-toggle { background: var(--accent); }
+/* cardul Ensemble fara date (intre muxuri): randurile goale isi pastreaza inaltimea, ca sa nu sara cardurile */
+html .ensemble-panel .ensemble-name { min-height: 1.3em; }
+html .ensemble-panel .ensemble-meta,
+html .ensemble-panel .ensemble-svcs { min-height: 1.45em; }

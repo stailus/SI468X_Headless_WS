@@ -43,13 +43,20 @@ const CAP_COLORS = ['#7c6cf2', '#22b3a6', '#f0a43a', '#e2577a', '#4f8ff7', '#8cc
   .cap-tab .cap-ic { width:26px; height:26px; flex:0 0 26px; object-fit:contain; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; }
   .cap-tab .sec .cap-ic { width:20px; height:20px; flex-basis:20px; font-size:9px; }
   .cap-tab td.x { width:28px; text-align:center; }
-  .cap-x { background:transparent; border:none; color:var(--text-dim); cursor:pointer; font-size:14px; width:26px; height:26px; border-radius:50%; }
-  .cap-x:hover { color:var(--accent); background:rgba(255,255,255,0.05); }
+  .cap-x { background:transparent; border:none; cursor:pointer; width:28px; height:28px; border-radius:8px; padding:0;
+    display:inline-flex; align-items:center; justify-content:center; font-size:0; vertical-align:middle; }
+  .cap-x::before { content:''; width:16px; height:16px; background:var(--text-dim); transition:transform .2s, background .2s;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6l6 6-6 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6l6 6-6 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .cap-x.open::before { transform:rotate(90deg); background:var(--accent); }
+  .cap-x:hover { background:rgba(255,255,255,0.06); }
+  .cap-x:hover::before { background:var(--accent); }
   .cap-tab tr.cap-det td { background:rgba(0,0,0,0.18); padding:10px 10px 12px 50px; white-space:normal; color:var(--text-dim); font-size:13px; line-height:1.6; }
   .cap-det b { color:var(--text-bright, var(--text)); font-weight:600; }
   .cap-det .m { font-family:var(--font-mono); font-size:12px; }
   .cap-det .ua { display:inline-block; font-size:10px; font-weight:700; padding:0 7px; border-radius:999px; margin-right:6px;
     border:1px solid var(--accent); color:var(--accent); line-height:16px; }
+  .cap-det .cache { font-size:10px; font-weight:400; color:var(--text-dim); border:1px dashed var(--border-strong, var(--border));
+    border-radius:999px; padding:0 6px; margin-left:4px; white-space:nowrap; }
   .cap-det img { height:0.9em; vertical-align:-1px; margin-right:4px; border-radius:2px; }
   .cap-empty { color:var(--text-dim); font-size:14px; padding:20px 0; text-align:center; }`
   document.head.appendChild(st)
@@ -74,7 +81,7 @@ const CAP_LANG = ['', 'Albanian', 'Breton', 'Catalan', 'Croatian', 'Welsh', 'Cze
   'Sami', 'Latin', 'Latvian', 'Luxembourgish', 'Lithuanian', 'Hungarian', 'Maltese', 'Dutch', 'Norwegian', 'Occitan',
   'Polish', 'Portuguese', 'Romanian', 'Romansh', 'Serbian', 'Slovak', 'Slovene', 'Finnish', 'Swedish', 'Turkish', 'Flemish', 'Walloon']
 const CAP_UA = { '002': 'SLS', '003': 'BWS', '004': 'TPEG', '005': 'DGPS', '006': 'TMC', '007': 'SPI', '008': 'DMB', '44A': 'JML' }
-const CAP_ASCTY = { 0: 'MPEG Audio Layer II', 63: 'MPEG-4 HE-AAC v2 (DAB+)' }
+const CAP_ASCTY = { 0: 'MPEG Audio Layer II', 63: 'DAB+, MPEG-4 AAC' }
 const CAP_DSCTY = { 5: 'TDC', 24: 'MPEG-2 TS', 59: 'Embedded IP', 60: 'MOT', 61: 'Proprietary' }
 // rata de cod a protectiei EEP (EN 300 401, tabelele 8 si 9)
 const CAP_RATE = { 6: '1/4', 7: '3/8', 8: '1/2', 9: '3/4', 10: '4/9', 11: '4/7', 12: '4/6', 13: '4/5' }
@@ -88,7 +95,11 @@ function capDetails(s, subch) {
   const info = (comp >>> 16) & 0xFF                  // ASCTy/DSCTy[7:2], P/S[1], CA[0]
   const cty = info >> 2, primary = (info >> 1) & 1
   const ext = s.ext || {}
+  const cache = s.cache || {}
   const out = []
+  // PTY / limba / anunturi: live, altfel din cache-ul muxului (vizita anterioara), marcat
+  const pty = ext.pty || cache.pty, lang = ext.lang || cache.lang, asu = ext.asu || cache.asu
+  const ct = capCacheMark(cache.t)
   // tara + PTY + limba
   const ensEcc = window._lastEnsemble?.ecc || ''
   const sidS = String(s.sid || '')
@@ -97,8 +108,11 @@ function capDetails(s, subch) {
   const cc = ecc && sidS && typeof getEnsembleCountry === 'function' ? getEnsembleCountry(sidS.length === 8 ? sidS.slice(2) : sidS, ecc) : ''
   const top = []
   if (ecc) top.push(`ECC <b>${capEsc(ecc.toUpperCase())}${cc ? ` <img src="https://flagcdn.com/${cc}.svg" alt="">${cc.toUpperCase()}` : ''}</b>`)
-  if (ext.pty) top.push(`Programme type <b>${capEsc(typeof getPtyLabel === 'function' ? getPtyLabel(String(ext.pty)) : ext.pty)}</b>`)
-  if (ext.lang && CAP_LANG[ext.lang]) top.push(`Language <b>${CAP_LANG[ext.lang]}</b>`)
+  if (pty) top.push(`Programme type <b>${capEsc(typeof getPtyLabel === 'function' ? getPtyLabel(String(pty)) : pty)}</b>${ext.pty ? '' : ct}`)
+  if (lang && CAP_LANG[lang]) top.push(`Language <b>${CAP_LANG[lang]}</b>${ext.lang ? '' : ct}`)
+  const cl = (ext.cl && ext.cl.length) ? ext.cl : (cache.cl || [])
+  const clTxt = cl.length ? ` <span class="m">cluster ${cl.map(n => n.toString(16).toUpperCase().padStart(2, '0')).join(', ')}</span>` : ''
+  if (asu && typeof annoTypeNames === 'function') top.push(`Announcements <b>${capEsc(annoTypeNames(asu).join(', ') || capHex(asu, 4))}</b>${clTxt}${ext.asu ? '' : ct}`)
   if (top.length) out.push(top.join(' &nbsp;·&nbsp; '))
   // componenta
   const kind = tmid === 0 ? 'Audio' : tmid === 3 ? 'Packet data' : tmid === 1 ? 'Data stream' : 'FIDC'
@@ -114,7 +128,85 @@ function capDetails(s, subch) {
     const xpad = tmid === 0 && d ? `, X-PAD ${(d >> 8) & 0x1F}, DSCTy ${capHex(d & 0x3F, 2)}` : ''
     out.push(`<span class="ua">${CAP_UA[ua] || ua}</span><span class="m">UAType 0x${ua}${xpad}${d ? `, ${capHex(d, 4).slice(2)}` : ''}</span>`)
   })
+  out.push(...capLinkDetails(s))
   return out.join('<br>')
+}
+
+// ---- service linking (FIG 0/6), frecvente (FIG 0/21), alte multiplexuri (FIG 0/24) ----
+let capFreqInfo = []
+let capFiCache = null    // { list, t }: frecventele de la vizita anterioara pe mux (server, figcache.js)
+function capReRender() { if (document.getElementById('capOverlay')?.style.display === 'flex') renderCapModal() }
+function capSetFreqInfo(list) { capFreqInfo = Array.isArray(list) ? list : []; capReRender() }
+function capSetFreqInfoCache(c) { capFiCache = c && Array.isArray(c.list) && c.list.length ? c : null; capReRender() }
+// marcajul datelor din cache: "cache · 19:40" (sau "cache · 28/11 19:40" daca nu e de azi)
+function capCacheMark(t) {
+  if (!t) return ''
+  const d = new Date(t), p = n => String(n).padStart(2, '0')
+  const day = d.toDateString() === new Date().toDateString() ? '' : `${p(d.getDate())}/${p(d.getMonth() + 1)} `
+  return ` <span class="cache" title="Saved from an earlier visit to this ensemble; replaced when received live">cache · ${day}${p(d.getHours())}:${p(d.getMinutes())}</span>`
+}
+const CAP_LINK_TYPE = ['DAB', 'FM', 'AM/FM', 'DRM']
+function capDabChannel(khz) {
+  const c = (typeof DAB_CHANNELS !== 'undefined' ? DAB_CHANNELS : []).find(x => Math.abs(parseFloat(x.freq) * 1000 - khz) < 10)
+  return c ? c.name + ' ' + (khz / 1000).toFixed(3) : (khz / 1000).toFixed(3) + ' MHz'
+}
+// frecventele pentru un ID (EId la DAB, PI la FM), grupate: "DAB 11F7: 5D 180.064, 8C 199.360"
+function capFreqsFor(id, fm, src) {
+  const f = (src || capFreqInfo).filter(x => x.id.replace(/^0+/, '') === String(id).replace(/^0+/, '') && (fm ? x.rnm >= 8 && x.rnm <= 9 : x.rnm <= 1))
+  if (!f.length) return ''
+  return f.map(x => fm ? (x.khz / 1000).toFixed(1) : capDabChannel(x.khz)).join(', ')
+}
+function capLinkDetails(s) {
+  const out = []
+  const cache = s.cache || {}
+  const ct = capCacheMark(cache.t)
+  // live, altfel din cache-ul muxului (marcat)
+  const oeC = !(s.oe && s.oe.length) && cache.oe && cache.oe.length
+  const oe = oeC ? cache.oe : (s.oe || [])
+  const lnkC = !(s.links && s.links.length) && cache.links && cache.links.length
+  const srcLinks = lnkC ? cache.links : (s.links || [])
+  // cipul pune SId-ul serviciului (cheia setului, FIG 0/6) primul in fiecare segment -> scoatem doar
+  // primul ID (cheia). Restul raman: la FM, PI-ul egal cu SId-ul e emitatorul FM al postului (FM D911 hard).
+  const self = String(s.sid || '').toUpperCase().replace(/^0+/, '')
+  const links = srcLinks.map(l => ({ ...l, ids: capLinkIds(l, self) })).filter(l => l.ids.length)
+  // seturile altor posturi de pe mux in care apare acest post (DAB SId), ex. LSN 193 al lui BAYERN 1 Main
+  const memberOf = []
+  for (const o of (window._liveServices || [])) {
+    if (o === s || !o.sid || capSidKey(o.sid) === self) continue
+    const ol = (o.links && o.links.length) ? o.links : ((o.cache && o.cache.links) || [])
+    for (const l of ol) {
+      if (l.type !== 0 || !capLinkIds(l, capSidKey(o.sid)).some(id => capSidKey(id) === self)) continue
+      memberOf.push(`${capEsc(o.name || o.sid)} <span class="m">${l.hard ? 'hard' : 'soft'} LSN ${capEsc(l.lsn)}</span>`)
+    }
+  }
+  if (links.length || memberOf.length) {
+    const parts = links.map(l => {
+      const ids = l.ids.map(id => capEsc(CAP_LINK_TYPE[l.type] + ' ' + id) + (l.type === 0 ? capSidName(id) : '')).join(', ')
+      return `${ids} <span class="m">${l.hard ? 'hard' : 'soft'} LSN ${capEsc(l.lsn)}${l.intl ? ' intl' : ''}${l.active ? '' : ' (inactive)'}</span>`
+    })
+    if (memberOf.length) parts.push(`also in the set of ${memberOf.join(', ')}`)
+    out.push(`<b>Service linking</b> <span class="m">(FIG 0/6)</span>${lnkC ? ct : ''}<br>${parts.join(' &nbsp;·&nbsp; ')}`)
+  }
+  // frecvente: muxul curent, multiplexurile din OE si legaturile FM (PI)
+  const ens = String(window._lastEnsemble?.ensemble || '').toUpperCase()
+  // FIG 0/21: lista live; pana vine ceva live pentru un ID se ia din cache (marcat)
+  const fq = []
+  let fiC = false
+  const fqFor = (id, fm) => {
+    const t = capFreqsFor(id, fm)
+    if (t || !capFiCache) return t
+    const c = capFreqsFor(id, fm, capFiCache.list)
+    if (c) fiC = true
+    return c
+  }
+  ;[ens, ...oe].filter(Boolean).forEach(eid => { const t = fqFor(eid, false); if (t) fq.push(`DAB ${capEsc(eid)}: ${t}`) })
+  links.filter(l => l.type === 1).forEach(l => l.ids.forEach(pi => { const t = fqFor(pi, true); if (t) fq.push(`FM ${capEsc(pi)}: ${t}`) }))
+  if (fq.length) out.push(`<b>Frequency information</b> <span class="m">(FIG 0/21)</span>${fiC ? capCacheMark(capFiCache.t) : ''}<br><span class="m">${fq.join(' &nbsp;·&nbsp; ')}</span>`)
+  if (oe.length) {
+    const parts = oe.map(eid => { const t = fqFor(eid, false); return `${capEsc(eid)}${t ? ' <span class="m">' + t + '</span>' : ''}` })
+    out.push(`<b>Other ensembles</b> <span class="m">(FIG 0/24)</span>${oeC ? ct : ''}<br>${parts.join(' &nbsp;·&nbsp; ')}`)
+  }
+  return out
 }
 
 // tipul afisat: la audio dupa ASCTy din compID (chipul da SERVICE_MODE 0 = "audio stream"
@@ -151,24 +243,56 @@ function capStats(groups) {
   return { used, audio, data: used - audio, free: Math.max(0, CAP_TOTAL - used) }
 }
 
-function capOnList() {
-  const list = window._liveServices || []
+// numele tarii din codul ISO, in limba interfetei ("France", "Franța")
+function capCountryName(cc) {
+  if (!cc) return ''
+  try { return new Intl.DisplayNames([(typeof I18N !== 'undefined' && I18N.lang) || 'en'], { type: 'region' }).of(cc.toUpperCase()) || '' }
+  catch (e) { return cc.toUpperCase() }
+}
+
+// cardul Ensemble: "France · F043 · ECC E1", "12 services · 10 audio, 2 data" si bara de capacitate
+// (miniatura hartii: un segment pe sub-canal, culorile din harta; datele estompate; gri = liber)
+function capUpdateMeta() {
+  const eid = String(window._lastEnsemble?.ensemble || '')
+  const live = document.getElementById('ensembleId')?.textContent !== '-' && eid
+  const ecc = live ? window._lastEnsemble?.ecc : null
+  const list = live ? (window._liveServices || []) : []
+  const cc = live && ecc && typeof getEnsembleCountry === 'function' ? getEnsembleCountry(eid, ecc) : ''
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v }
+  const country = capCountryName(cc)
+  set('ensembleCountry', country ? country + ' · ' : '')
+  set('ensembleMeta', ecc && ecc !== '00' ? ` · ECC ${String(ecc).toUpperCase()}` : '')
+  // servicii principale (fara componentele secundare), audio / date
+  const prim = list.filter(s => s.parent == null && s.name)
+  const audio = prim.filter(s => typeof AUDIO_MODES !== 'undefined' && AUDIO_MODES.includes(String(s.type))).length
+  set('ensembleSvcs', prim.length ? `${prim.length} ${t('ens_services')} · ${audio} ${t('ens_audio')}, ${prim.length - audio} ${t('ens_data')}` : '')
   const groups = capGroups(list)
-  let link = document.getElementById('capLink')
-  if (!link) {
-    const ens = document.getElementById('ensemble')?.closest('.panel')
-    if (!ens) return
-    ens.style.position = 'relative'
-    link = document.createElement('span')
-    link.id = 'capLink'
-    link.onclick = openCapModal
-    ens.appendChild(link)
-  }
-  if (!groups.length) { link.style.display = 'none'; return }
+  const mini = document.getElementById('capMini'), bar = document.getElementById('capMiniBar')
+  if (!mini || !bar) return
+  if (!groups.length) { mini.style.visibility = 'hidden'; bar.innerHTML = ''; set('capMiniCu', ''); return }
   const st = capStats(groups)
-  link.style.display = ''
-  link.textContent = t('ensemble_map')
-  link.title = `Sub-channels of the ensemble: ${st.used} of ${CAP_TOTAL} CU used`
+  bar.innerHTML = groups.map(g => `<span style="left:${g.start / CAP_TOTAL * 100}%;width:${g.cu / CAP_TOTAL * 100}%;background:${g.color};${g.audio ? '' : 'opacity:.55;'}" ` +
+    `title="${capEsc(g.services.map(s => s.name).filter(Boolean).join(', '))} · ${g.cu} CU"></span>`).join('')
+  set('capMiniCu', `${st.used} / ${CAP_TOTAL} CU`)
+  mini.title = `Sub-channels of the ensemble: ${st.used} of ${CAP_TOTAL} CU used (${st.free} free)`
+  mini.style.visibility = ''
+}
+
+// ID-urile unui set FIG 0/6 fara cheia setului (primul ID, egal cu SId-ul postului)
+const capSidKey = v => String(v || '').toUpperCase().replace(/^0+/, '')
+function capLinkIds(l, selfKey) {
+  const ids = l.ids || []
+  return ids.length && capSidKey(ids[0]) === selfKey ? ids.slice(1) : ids
+}
+// numele postului de pe muxul curent cu acest SId: " (BAYERN 1 Main)"
+function capSidName(id) {
+  const k = capSidKey(id)
+  const o = (window._liveServices || []).find(x => capSidKey(x.sid) === k)
+  return o && o.name ? ` (${capEsc(o.name)})` : ''
+}
+
+function capOnList() {
+  capUpdateMeta()
   if (document.getElementById('capOverlay')?.style.display === 'flex') renderCapModal()
 }
 
@@ -233,7 +357,7 @@ function renderCapModal() {
       <td>${s.sub.start}-${s.sub.start + s.sub.cu - 1}</td><td class="n">${s.sub.cu} (${pct(s.sub.cu).toFixed(1)}%)</td>
       <td class="n">${s.sub.kbps}</td><td>${capEsc(PROTECTION_MAP[s.sub.prot] || s.sub.prot)}</td>
       <td>${capEsc(capType(s))}</td>
-      <td class="x"><button class="cap-x" title="Details" onclick="capToggle('${capEsc(s.id)}:${capEsc(s.sid || '')}', event)">${capOpenRows.has(s.id + ':' + (s.sid || '')) ? '▾' : '▸'}</button></td></tr>`
+      <td class="x"><button class="cap-x${capOpenRows.has(s.id + ':' + (s.sid || '')) ? ' open' : ''}" title="Details" onclick="capToggle('${capEsc(s.id)}:${capEsc(s.sid || '')}', event)">${capOpenRows.has(s.id + ':' + (s.sid || '')) ? '▾' : '▸'}</button></td></tr>`
     if (capOpenRows.has(s.id + ':' + (s.sid || ''))) html += `<tr class="cap-det"><td colspan="9">${capDetails(s, subch)}</td></tr>`
   }
   body.innerHTML = html + '</tbody></table>'
@@ -245,7 +369,4 @@ function capTune(id) {
   if (typeof tuneToService === 'function' && !isNaN(ch)) tuneToService(ch, id, svc)
 }
 
-document.addEventListener('i18n:applied', () => {
-  const link = document.getElementById('capLink')
-  if (link) link.textContent = t('ensemble_map')
-})
+document.addEventListener('i18n:applied', () => capUpdateMeta())

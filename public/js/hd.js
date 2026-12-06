@@ -66,7 +66,8 @@ function updateHDStatus(hd) {
 
   if (!isDigital || hd.subs === 0) {
     //if (hd.subs === 0) programs.innerHTML = ''
-	programs.innerHTML = ''
+	if (programs.innerHTML) programs.innerHTML = ''
+    programs._html = ''
     return
   }
 
@@ -81,7 +82,10 @@ function updateHDStatus(hd) {
         onclick="selectHDProgram(${i})">${label}</button>`)
     }
   }
-  programs.innerHTML = btns.join('')
+  // reconstruim butoanele doar cand s-a schimbat ceva: starea HD vine des, iar refacerea la fiecare
+  // mesaj pierdea hover-ul (palpaia) si click-ul daca butonul era inlocuit intre apasare si eliberare
+  const html = btns.join('')
+  if (programs._html !== html) { programs._html = html; programs.innerHTML = html }
 }
 
 function selectHDProgram(prog) {

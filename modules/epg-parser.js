@@ -125,7 +125,11 @@ function decodeTime(buf, pos) {
     try {
         const sec=secMsec>>10;
         const {Y,M,D}=mjdToDate(mjd);
-        return new Date(Date.UTC(Y,M-1,D,hours,minutes,sec) + ltoMinutes*60000);
+        // ora locala a postului (UTC + LTO) in campurile UTC ale Date; .lto = offsetul in minute,
+        // ca sa scriem in XML offsetul real (nu +02:00 fix)
+        const dt=new Date(Date.UTC(Y,M-1,D,hours,minutes,sec) + ltoMinutes*60000);
+        dt.lto=ltoMinutes;
+        return dt;
     } catch(e) { return null; }
 }
 
@@ -353,16 +357,25 @@ function walkEpgObject(buf, tok, state) {
 }
 
 // ── Format helpers ───────────────────────────────────────────────────────────
+// offsetul LTO ca "+HH:MM" (fara LTO de la post: ora e UTC -> +00:00)
+function fmtOffset(lto) {
+    const pad=n=>String(n).padStart(2,'0');
+    const m=Math.abs(lto||0);
+    return `${(lto||0)<0?'-':'+'}${pad(Math.floor(m/60))}:${pad(m%60)}`;
+}
+
 function fmtDt(dt) {
-    // dt already has LTO applied — display as-is with +HH:MM label from LTO
+    // dt already has LTO applied — display as-is with the station's +HH:MM offset (was a fixed +02:00:
+    // German EPG in winter, LTO +01:00, came out one hour early)
     const pad=n=>String(n).padStart(2,'0');
     return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth()+1)}-${pad(dt.getUTCDate())}T`+
-           `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}.000+02:00`;
+           `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}.000${fmtOffset(dt.lto)}`;
 }
 
 function fmtDtUTC(dt) {
     const pad=n=>String(n).padStart(2,'0');
     // dt has LTO applied, convert back to UTC for creationTime
+    dt=new Date(dt.getTime()-(dt.lto||0)*60000);
     return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth()+1)}-${pad(dt.getUTCDate())}T`+
            `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}.000Z`;
 }
@@ -385,8 +398,9 @@ function generateXml(bearer, dayStr, programmes, meta) {
     const nextDay=new Date(Date.UTC(parseInt(y),parseInt(m)-1,parseInt(d)+1));
     const nd=`${nextDay.getUTCFullYear()}-${pad(nextDay.getUTCMonth()+1)}-${pad(nextDay.getUTCDate())}`;
 
-    const scopeStart=`${y}-${m}-${d}T00:00:00.000+02:00`;
-    const scopeStop=`${nd}T00:00:00.000+02:00`;
+    const off=fmtOffset(programmes.find(p=>p.startTime&&p.startTime.lto!=null)?.startTime.lto);
+    const scopeStart=`${y}-${m}-${d}T00:00:00.000${off}`;
+    const scopeStop=`${nd}T00:00:00.000${off}`;
 
     const lang=meta.lang||'de';
     let scheduleAttrs='';
@@ -495,6 +509,27 @@ function isLogoImage(obj) {
     return obj.length > 8 && ((obj[0]===0x89 && obj[1]===0x50 && obj[2]===0x4E && obj[3]===0x47) ||
                               (obj[0]===0xFF && obj[1]===0xD8 && obj[2]===0xFF));
 }
+
+// Dimensiunea reala a imaginii (PNG: IHDR; JPEG: primul SOFn) -> "WxH", sau null daca nu se poate citi.
+// Potrivirea nume de fisier -> obiect din carusel poate gresi (ex. un logo 128x128 salvat ca 32x32 al
+// altui post); un logo se pastreaza doar daca are chiar dimensiunea declarata.
+function imageSize(buf) {
+    if (!buf || buf.length < 24) return null;
+    if (buf[0] === 0x89 && buf[1] === 0x50) return `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
+    if (buf[0] === 0xFF && buf[1] === 0xD8) {
+        let p = 2;
+        while (p + 9 < buf.length) {
+            if (buf[p] !== 0xFF) { p++; continue; }
+            const mk = buf[p + 1];
+            if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC)
+                return `${buf.readUInt16BE(p + 7)}x${buf.readUInt16BE(p + 5)}`;
+            if (mk === 0xD8 || (mk >= 0xD0 && mk <= 0xD7) || mk === 0x01) { p += 2; continue; }
+            p += 2 + buf.readUInt16BE(p + 2);
+        }
+    }
+    return null;
+}
+function sizeMatches(buf, size) { const s = imageSize(buf); return !s || s === size; }
 
 function extractLogos(objects, directory = new Map(), complete = null) {
     // Step 1: Colecteaza PNG-uri per TID (doar obiectele primite complet)
@@ -690,7 +725,7 @@ function extractLogos(objects, directory = new Map(), complete = null) {
             const tid = filenameToTid.get(url);
             if (!tid) continue;
             const png = pngByTid.get(tid);
-            if (!png) continue;
+            if (!png || !sizeMatches(png, size)) continue;   // alt obiect decat cel declarat
             const logoFilename = `${parts[0]}${parts[1]}_${parts[2]}_${size}.png`;
             results.push({ bearer, filename: logoFilename, size, data: png, extra: false });
         }
@@ -701,6 +736,7 @@ function extractLogos(objects, directory = new Map(), complete = null) {
             const png = pngByTid.get(tid);
             if (!png) continue;
             const size = `${w}x${h}`;
+            if (w && h && !sizeMatches(png, size)) continue;
             const logoFilename = `${parts[0]}${parts[1]}_${parts[2]}_${size}.png`;
             results.push({ bearer, filename: logoFilename, size, data: png, extra: true });
         }
@@ -779,7 +815,7 @@ function extractLogosFromSpiService(objects, directory = new Map(), ensembleInfo
                 if (m2) { sidHex = m2[1].toUpperCase(); dim = DIM_MAP[m2[2]]; }
             }
 
-            if (sidHex && dim) {
+            if (sidHex && dim && sizeMatches(pngByTid.get(tid), dim)) {
                 if (!sidToLogos.has(sidHex)) sidToLogos.set(sidHex, new Map());
                 sidToLogos.get(sidHex).set(dim, pngByTid.get(tid));
             }
@@ -824,7 +860,7 @@ function parseEpgPacketsFull(buffer, ensembleInfo = {}) {
     return { xmlFiles, logos };
 }
 
-module.exports = { parseEpgPackets, parseEpgPacketsFull };
+module.exports = { parseEpgPackets, parseEpgPacketsFull, imageSize };
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (require.main===module) {

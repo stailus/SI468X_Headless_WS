@@ -177,6 +177,7 @@ function updateEnsemble(ensemble, ensembleName, ensembleEcc) {
   // pastram ultimele valori pt refresh cand se schimba serviciul
   window._lastEnsemble = { flagImg, ensemble, ecc: ensembleEcc || null }
   updatePlayerEnsembleLine()
+  if (typeof capUpdateMeta === 'function') capUpdateMeta()
 }
 
 // Linia sub numele statiei in player: afiseaza short name-ul serviciului activ
@@ -186,12 +187,19 @@ function updatePlayerEnsembleLine() {
   if (!el) return
   const info = window._lastEnsemble || {}
   const shortN = getServiceShortName(activeService)
-  // fara steag aici (apare deja in panoul Ensemble); doar short name / ensemble ID
+  // fara steag aici (apare deja in panoul Ensemble); short name sau ensemble ID
   el.textContent = shortN || info.ensemble || '\u2014'
+  // Modern ascunde randul (SID-ul e in grila de jos); short name-ul ramane in tooltip-ul numelui
+  const title = document.getElementById('pcStationTitle')
+  if (title) title.title = shortN ? `Short name: ${shortN}` : ''
 }
 
 function populateServices(list, currentService) {
   window._liveServices = list
+  // Codec: ASCTy-ul (din $SUB) poate sosi dupa $I -> redesenam grila, doar daca e acelasi post (acelasi mux)
+  const li = window._lastSvcInfo
+  if (li && li.SID && (list || []).some(x => String(x.id) === String(li.ID) && String(x.sid || '').toUpperCase() === String(li.SID).toUpperCase()))
+    try { renderServiceInfo(li) } catch {}
   if (typeof capOnList === 'function') capOnList()   // harta capacitatii (capacity.js)
   window._serviceNames = window._serviceNames || {};
   window._serviceShortNames = window._serviceShortNames || {};
@@ -229,11 +237,40 @@ function changeService() {
 
 function renderServiceInfo(info) {
   window._lastSvcInfo = info
+  if (typeof updateAnnouncements === 'function' && typeof _annoActive !== 'undefined') updateAnnouncements(_annoActive)   // tooltip ANNO: alt post
   const container = document.getElementById('serviceInfo')
   container.innerHTML = ''
 
   Object.entries(info).forEach(([key, value]) => {
     if (key === "ID" || key === "TYPE" || key === "COMPID") return   // COMPID: doar pentru clienti externi
+    if (key === "SBRPS") return   // afisat in randul SAMPLERATE (Codec)
+    // Randul "Sample Rate" devine "Codec" cand stim codecul:
+    //  - SBR (FW: 0xBD RESP8 -> SBRPS bit0; PS = bit1): "HE-AAC · 48 kHz (AAC 24 kHz + SBR)"
+    //  - fara SBR, dupa ASCTy-ul componentei ($SUB): 0x3F DAB+ -> "AAC-LC · 48 kHz", 0x00 DAB -> "MP2 · 48 kHz"
+    // Altfel (ASCTy necunoscut inca, rata 0 imediat dupa acord) ramane "Sample Rate".
+    const sbrps = parseInt(info.SBRPS) || 0
+    const sr = key === "SAMPLERATE" ? (parseInt(value) || 0) : 0
+    let codec = ''
+    if (sr) {
+      const khz = v => (v / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })
+      const svc = (window._liveServices || []).find(x => String(x.id) === String(info.ID))
+      const comp = svc && svc.sub ? parseInt(svc.sub.comp || '', 16) : NaN
+      const audio = !isNaN(comp) && ((comp >> 14) & 3) === 0              // TMID 0 = audio stream
+      const ascty = audio ? ((comp >>> 16) & 0xFF) >> 2 : -1
+      if (sbrps & 1) codec = (sbrps & 2 ? 'HE-AAC v2' : 'HE-AAC') + ` · ${khz(sr)} kHz (AAC ${khz(sr / 2)} kHz + SBR${sbrps & 2 ? ' + PS' : ''})`
+      else if (ascty === 0x3F) codec = `AAC-LC · ${khz(sr)} kHz`
+      else if (ascty === 0) codec = `MP2 · ${khz(sr)} kHz`
+    }
+    if (codec) {
+      const txt = codec
+      const lbl = (typeof t === 'function' && t('svc_codec') !== 'svc_codec') ? t('svc_codec') : 'Codec'
+      container.innerHTML += `
+  <div class="svc-info-row">
+        <div class="svc-info-label">${_dabEsc(lbl)}</div>
+        <div class="svc-info-value">${_dabEsc(txt)}</div>
+      </div>`
+      return
+    }
 
     let displayValue = value
     let extraClass = "svc-info-value"
@@ -506,8 +543,27 @@ function expandSlideshow(elementID) {
   const img = document.createElement('img')
   img.src = src
   img.style.cssText = 'height: 240px;border-radius:8px;box-shadow:0 0 40px rgba(0,210,255,0.3);'
+  img.style.transition = 'opacity .25s'
   overlay.appendChild(img)
-  overlay.onclick = () => document.body.removeChild(overlay)
+  // imaginea mare urmeaza slideshow-ul: cand vine un SLS nou, se schimba si aici
+  // (logo-ul implicit / golirea la schimbarea postului nu o inlocuiesc)
+  const srcEl = document.getElementById(elementID)
+  const follow = new MutationObserver(() => {
+    const n = srcEl.src
+    if (!n || n === img.src || n.endsWith('default.jpg')) return
+    const pre = new Image()
+    pre.onload = () => { img.style.opacity = '0'; setTimeout(() => { img.src = n; img.style.opacity = '1' }, 250) }
+    pre.src = n
+  })
+  follow.observe(srcEl, { attributes: true, attributeFilter: ['src'] })
+  const close = () => {
+    follow.disconnect()
+    document.removeEventListener('keydown', onKey)
+    overlay.remove()
+  }
+  const onKey = e => { if (e.key === 'Escape') close() }
+  document.addEventListener('keydown', onKey)
+  overlay.onclick = close
   document.body.appendChild(overlay)
 }
 

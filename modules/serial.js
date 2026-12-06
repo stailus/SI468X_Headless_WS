@@ -5,9 +5,11 @@ let config = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {
 try { config = require('../config.json') } catch (e) {}
 const { state, DAB_CHANNELS, AUDIO_MODES, getScanResultsCompact, saveScanResults } = require('./state')
 
-// Restaureaza ultimul FM bandscan la pornire
+// Restaureaza ultimul FM bandscan la pornire (data/fm-bandscan.json; mutat automat din radacina)
+const { dataFile, writeDataFile } = require('./datafile')
+const FM_BANDSCAN_FILE = dataFile('fm-bandscan.json')
 try {
-  const bs = JSON.parse(require('fs').readFileSync('./fm-bandscan.json', 'utf8'))
+  const bs = JSON.parse(require('fs').readFileSync(FM_BANDSCAN_FILE, 'utf8'))
   if (bs && Array.isArray(bs.rssi)) state.fmBandscan = bs
 } catch (e) {}
 
@@ -27,7 +29,7 @@ function updateBandscanPoint(rssi) {
   broadcast({ type: 'fmBandscanPoint', idx, rssi: val })
   clearTimeout(_bsSaveTimer)
   _bsSaveTimer = setTimeout(() => {
-    try { require('fs').writeFileSync('./fm-bandscan.json', JSON.stringify(state.fmBandscan)) } catch (e) {}
+    try { writeDataFile(FM_BANDSCAN_FILE, JSON.stringify(state.fmBandscan)) } catch (e) {}
   }, 2000)
 }
 const { broadcast, setSerialPort: setWsPort, onServicesListReady, broadcastRdsRaw } = require('./websocket')
@@ -46,18 +48,41 @@ const xpadSpi = require('./xpadspi')
 hdMaps.setBroadcast((m) => broadcast(m))
 hdMaps.setFreqGetter(() => state.fmFreq)
 
-const SERIAL_LOG_TO_FILE = true
 const SERIAL_LOG_TO_FILE_SLIDESHOW = false
 // EPG brut (.bin in data/epg/raw): din setup -> config.json epgRaw.enabled, citit la fiecare grab
 function epgSaveRaw() { try { return JSON.parse(fs.readFileSync('./config.json', 'utf8')).epgRaw?.enabled === true } catch (e) { return false } }
 const SAVE_SLIDESHOW_IMAGES = false
-const logStream = SERIAL_LOG_TO_FILE ? fs.createWriteStream('./serial.log', { flags: 'a' }) : null
+// serial.log: din Setup (config.json serialLog.enabled, implicit oprit). Cand e pornit, fiecare linie
+// se scrie imediat (pentru depanare live, ex. tail -f); peste 20 MB fisierul trece in serial.log.old.
+const SERIAL_LOG_FILE = './serial.log'
+const SERIAL_LOG_MAX = 20 * 1024 * 1024
+let logStream = null
+let logBytes = 0
+function setSerialLog(on) {
+  if (on && !logStream) {
+    try { logBytes = fs.statSync(SERIAL_LOG_FILE).size } catch (e) { logBytes = 0 }
+    logStream = fs.createWriteStream(SERIAL_LOG_FILE, { flags: 'a' })
+    logStream.on('error', () => { logStream = null })
+  } else if (!on && logStream) {
+    try { logStream.end() } catch (e) {}
+    logStream = null
+  }
+}
+try { setSerialLog(JSON.parse(fs.readFileSync('./config.json', 'utf8')).serialLog?.enabled === true) } catch (e) {}
 
 // Helper de logare in serial.log, apelabil si din alte module (ex. websocket
 // pentru a marca momentul comenzii TUNE trimise). Util la diagnostic phantom mux.
 function logSerial(msg) {
   if (!logStream) return
-  try { logStream.write(`${new Date().toISOString()} ${msg}\n`) } catch (e) {}
+  const line = `${new Date().toISOString()} ${msg}\n`
+  try { logStream.write(line) } catch (e) {}
+  logBytes += line.length
+  if (logBytes > SERIAL_LOG_MAX) {           // rotatie: serial.log -> serial.log.old, apoi unul nou
+    try { logStream.end() } catch (e) {}
+    logStream = null
+    try { fs.renameSync(SERIAL_LOG_FILE, SERIAL_LOG_FILE + '.old') } catch (e) {}
+    setSerialLog(true)
+  }
 }
 
 // Salveaza o imagine slideshow (base64) pe disc daca SAVE_SLIDESHOW_IMAGES=true.
@@ -78,7 +103,14 @@ function spiLogoBase64(sid) {
     try { files = fs.readdirSync(dir) } catch (e) { continue }
     const cand = files.filter(f => f.toLowerCase().endsWith(`_${s}_${size}.png`))
     const f = cand.find(n => pref.length > 1 && n.toLowerCase().startsWith(pref)) || cand[0]
-    if (f) { try { return fs.readFileSync(dir + '/' + f).toString('base64') } catch (e) {} }
+    if (!f) continue
+    try {
+      const buf = fs.readFileSync(dir + '/' + f)
+      // fisiere salvate gresit de parserul vechi (ex. logo 128x128 al altui post ca 320x240) -> sarim peste
+      const real = require('./epg-parser').imageSize(buf)
+      if (real && real !== size) continue
+      return buf.toString('base64')
+    } catch (e) {}
   }
   return null
 }
@@ -86,6 +118,9 @@ function serviceImageMsg(serviceIdx) {
   const svc = (state.servicesList || []).find(x => String(x.id) === String(serviceIdx))
   const logo = spiLogoBase64(svc?.sid)
   if (logo) return { type: 'image', mime: logo.startsWith('/9j/') ? 'image/jpeg' : 'image/png', source: 'logo', data: logo }   // logo SPI: PNG sau JPEG
+  // fara logo: ultimul SLS primit de la serviciu (modules/slidecache.js), marcat cu ora primirii
+  const cached = require('./slidecache').get(serviceIdx)
+  if (cached) return { type: 'image', mime: cached.mime, source: 'cached', received: cached.t, data: cached.b64 }
   return { type: 'image', mime: 'image/jpeg', isDefault: true, data: fs.readFileSync('./public/images/default.jpg').toString('base64') }
 }
 
@@ -351,11 +386,26 @@ function getServiceType(id) {
   return svc ? svc.type : null
 }
 
+// lista de servicii catre pagina, cu datele din cache-ul FIC al muxului (modules/figcache.js)
+function broadcastServicesList() {
+  try { const fc = require('./figcache'); fc.capture(); fc.attach() } catch (e) {}
+  broadcast({ type: 'servicesList', data: state.servicesList })
+  broadcast({ type: 'freqInfoCache', data: state.freqInfoCache || null })
+}
+
 function resetMuxState() {
+  try { require('./figcache').capture(); require('./figcache').flush() } catch (e) {}   // datele FIC ale muxului vechi
+  try { require('./slidecache').flush() } catch (e) {}   // SLS-urile primite pe muxul vechi -> pe disc
   state.ensemble     = null
   state.ensembleName = null
   state.ensembleEcc  = null   // altfel ramane ECC-ul muxului anterior (RadioDNS / SPI cu tara gresita)
   state.servicesList = []
+  state.announcements = []   // anunturile active (FIG 0/19) tin de mux
+  state.freqInfo = []        // FIG 0/21 ($FI) tine de mux
+  state.freqInfoCache = null
+  broadcast({ type: 'freqInfo', data: [] })
+  broadcast({ type: 'freqInfoCache', data: null })
+  broadcast({ type: 'announcements', data: [] })
   state.serviceInfo  = {}
   state.serviceType  = null
   state.service      = null
@@ -604,7 +654,7 @@ function initSerial() {
         if (head.length === 3 && rssi.length > 1) {
           state.fmBandscan = { start: head[0], stop: head[1], step: head[2], rssi, ts: Date.now() }
           state.fmBandscanning = false
-          try { fs.writeFileSync('./fm-bandscan.json', JSON.stringify(state.fmBandscan)) } catch (e) {}
+          try { writeDataFile(FM_BANDSCAN_FILE, JSON.stringify(state.fmBandscan)) } catch (e) {}
           broadcast({ type: 'fmBandscan', data: state.fmBandscan })
           info(`FM bandscan: ${rssi.length} points (${head[0]}-${head[1]} kHz)`)
         }
@@ -901,6 +951,7 @@ function initSerial() {
           if (buf) {
             broadcast({ type: 'image', data: buf })
             saveSlideshowImage(buf, state.slideshowMime || 'image/jpeg')
+            require('./slidecache').remember(buf, state.slideshowMime || 'image/jpeg')
           }
         })
       } else {
@@ -923,6 +974,7 @@ function initSerial() {
       if (buf) {
         broadcast({ type: 'image', data: buf, mime: 'image/jpeg' })
         saveSlideshowImage(buf, 'image/jpeg')
+        require('./slidecache').remember(buf, 'image/jpeg')
       }
       return
     }
@@ -934,6 +986,7 @@ function initSerial() {
       if (buf) {
         broadcast({ type: 'image', data: buf, mime: 'image/png' })
         saveSlideshowImage(buf, 'image/png')
+        require('./slidecache').remember(buf, 'image/png')
       }
       return
     }
@@ -945,6 +998,7 @@ function initSerial() {
     }
 
     if (line.startsWith('*SERVICE=')) {
+      try { require('./slidecache').flush() } catch (e) {}   // SLS-ul serviciului parasit -> pe disc
       state.service     = line.slice(9).trim()
       state.serviceType = getServiceType(state.service)
       saveLastState(lastServicePatch(state.service))
@@ -1119,6 +1173,9 @@ function initSerial() {
           if (prev?.ua) svc.ua = prev.ua
           if (prev?.sub) svc.sub = prev.sub
           if (prev?.ext) svc.ext = prev.ext
+          if (prev?.links) svc.links = prev.links   // $LNK (FIG 0/6 + 0/24)
+          if (prev?.oe) svc.oe = prev.oe
+          if (prev?.cache) svc.cache = prev.cache   // cache FIC (figcache.js)
           if (prev && prev.parent != null && prev.name === svc.name) svc.parent = prev.parent   // vine din $SEC
           return svc
         }).filter(s => s.id !== undefined && s.name)
@@ -1127,7 +1184,7 @@ function initSerial() {
         state.serviceType = getServiceType(state.service)
       }
       broadcast({ type: 'ensembleInfo', ensemble: state.ensemble, ensembleName: state.ensembleName, ensembleEcc: state.ensembleEcc || null })
-      broadcast({ type: 'servicesList', data: state.servicesList })
+      broadcastServicesList()
       const hasDataService = !!require('./websocket').findEpgService()
       broadcast({ type: 'hasDataService', data: hasDataService })
       onServicesListReady()
@@ -1219,7 +1276,7 @@ function initSerial() {
         if (!(sub.cu > 0) || sub.start + sub.cu > 864) continue      // necitit / invalid
         if (JSON.stringify(svc.sub) !== JSON.stringify(sub)) { svc.sub = sub; changed = true }
       }
-      if (changed) broadcast({ type: 'servicesList', data: state.servicesList })
+      if (changed) broadcastServicesList()
       return
     }
 
@@ -1239,7 +1296,7 @@ function initSerial() {
         }
         if (changed) { broadcast({ type: 'scanResultsUpdated', data: getScanResultsCompact() }); saveScanResults() }
       }
-      broadcast({ type: 'servicesList', data: state.servicesList })
+      broadcastServicesList()
       try { require('./websocket').retryPendingService() } catch (e) {}
       return
     }
@@ -1253,21 +1310,82 @@ function initSerial() {
 
     // Tipurile de aplicatie ale serviciilor de date (FIG 0/13, firmware nou, dupa $SIDS):
     // "$DSUA=0:007;3:002/007" -> svc.ua = ['007']. SPI/EPG = 007 (vezi findEpgService in websocket.js)
-    // detalii per serviciu: "$SVX=<idx>:<PTY>,<ECC hex>,<limba>,<UADATA hex>[/...];..."
+    // detalii per serviciu: "$SVX=<idx>:<PTY>,<ECC hex>,<limba>,<UADATA hex>[/...],<ASU hex>,<cluster hex>[/...];..."
     // (PTY si ECC din 0xC0, limba si primii 2 octeti UADATA din 0xBB) -> harta capacitatii
     if (line.startsWith('$SVX=')) {
       let changed = false
       for (const p of line.slice(5).split(';')) {
         const [idx, rest] = p.split(':')
         if (rest === undefined) continue
-        const [pty, ecc, lang, uad] = rest.split(',')
+        const [pty, ecc, lang, uad, asu, cl] = rest.split(',')
         const svc = (state.servicesList || []).find(s => String(s.id) === String(idx).trim())
         if (!svc) continue
         const ext = { pty: +pty, ecc: (ecc || '').trim().toUpperCase(), lang: +lang,
-                      uad: (uad || '').trim() ? uad.trim().toUpperCase().split('/') : [] }
+                      uad: (uad || '').trim() ? uad.trim().toUpperCase().split('/') : [],
+                      asu: parseInt(asu, 16) || 0,    // anunturi suportate (FIG 0/18), firmware nou
+                      cl: (cl || '').trim() ? cl.trim().split('/').map(x => parseInt(x, 16)).filter(n => !isNaN(n)) : [] }   // clusterele de anunturi (FIG 0/18)
         if (JSON.stringify(svc.ext) !== JSON.stringify(ext)) { svc.ext = ext; changed = true }
       }
-      if (changed) broadcast({ type: 'servicesList', data: state.servicesList })
+      if (changed) broadcastServicesList()
+      return
+    }
+
+    // service linking (FIG 0/6) + alte multiplexuri (FIG 0/24) pentru un serviciu:
+    //   "$LNK=<idx>:<LSN>,<activ><hard><intl>,<tip>:<id>/<id>|...#<EId>/<EId>"
+    //   tip 0 = DAB SId, 1 = RDS PI, 2 = FM/AM, 3 = DRM/AMSS
+    if (line.startsWith('$LNK=')) {
+      const body = line.slice(5)
+      const c = body.indexOf(':')
+      if (c < 0) return
+      const svc = (state.servicesList || []).find(s => String(s.id) === body.slice(0, c).trim())
+      if (!svc) return
+      const [lnkS, oeS] = body.slice(c + 1).split('#')
+      const links = (lnkS || '').split('|').filter(Boolean).map(seg => {
+        const [hdr, ids] = seg.split(':')
+        const [lsn, fl, type] = (hdr || '').split(',')
+        return { lsn: (lsn || '').toUpperCase(), active: fl?.[0] === '1', hard: fl?.[1] === '1', intl: fl?.[2] === '1',
+                 type: +type || 0, ids: (ids || '').split('/').filter(Boolean).map(x => x.toUpperCase()) }
+      })
+      const oe = (oeS || '').split('/').map(x => x.trim().toUpperCase()).filter(Boolean)
+      if (JSON.stringify([svc.links || [], svc.oe || []]) !== JSON.stringify([links, oe])) {
+        svc.links = links; svc.oe = oe
+        broadcastServicesList()
+      }
+      return
+    }
+
+    // frecvente (FIG 0/21): "$FI=<id>:<kHz>:<RNM>:<cont>;..."  RNM 0/1 = DAB (id = EId), 8/9 = FM (id = PI)
+    // Cipul da la fiecare citire doar o parte (ce a sosit nou) -> le adunam pe mux, dupa id + frecventa
+    if (line.startsWith('$FI=')) {
+      const add = line.slice(4).split(';').filter(Boolean).map(e => {
+        const [id, khz, rnm, cont] = e.split(':')
+        return { id: (id || '').toUpperCase(), khz: +khz || 0, rnm: +rnm || 0, cont: +cont || 0 }
+      }).filter(f => f.khz)
+      const list = (state.freqInfo || []).slice()
+      let changed = false
+      for (const f of add) {
+        const i = list.findIndex(x => x.id === f.id && x.khz === f.khz)
+        if (i < 0) { list.push(f); changed = true }
+        else if (list[i].rnm !== f.rnm || list[i].cont !== f.cont) { list[i] = f; changed = true }
+      }
+      if (changed) {
+        state.freqInfo = list.sort((a, b) => a.id.localeCompare(b.id) || a.khz - b.khz)
+        broadcast({ type: 'freqInfo', data: state.freqInfo })
+        try { require('./figcache').capture() } catch (e) {}
+      }
+      return
+    }
+
+    // anunt pornit / oprit (FIG 0/19): "$ANNO=<1|0>,<src>,<ASW hex>,<ID1 hex>,<ID2 hex>,<cluster>"
+    // src 0 = muxul curent (ID1 = SId-ul serviciului cu anuntul), 1 = alt mux (EId), 2 = FM (PI)
+    if (line.startsWith('$ANNO=')) {
+      const [st, src, asw, id1, id2, cl] = line.slice(6).split(',').map(x => x.trim())
+      const a = { src: +src, asw: parseInt(asw, 16) || 0, id1: (id1 || '').toUpperCase(), id2: (id2 || '').toUpperCase(), cluster: +cl, t: Date.now() }
+      const same = x => x.src === a.src && x.id1 === a.id1 && x.cluster === a.cluster
+      let list = (state.announcements || []).filter(x => !same(x))
+      if (st === '1') list.push(a)
+      state.announcements = list
+      broadcast({ type: 'announcements', data: list })
       return
     }
 
@@ -1746,4 +1864,4 @@ function jmlChanged(sid, ids) {
   }, 1000)
 }
 
-module.exports = { sidOf, armServiceRestore, lastServicePatch, jmlStatusMsg, initSerial, resetMuxState, getPort, serviceImageMsg, startEpgGrab, stopEpgGrab, getEpgProgress, getEpgGrabFile, getEpgPrevService, getEpgBufSize: () => epgBufChunks.length, logSerial, setAwaitingTune }
+module.exports = { sidOf, armServiceRestore, lastServicePatch, jmlStatusMsg, initSerial, resetMuxState, getPort, serviceImageMsg, startEpgGrab, stopEpgGrab, getEpgProgress, getEpgGrabFile, getEpgPrevService, getEpgBufSize: () => epgBufChunks.length, logSerial, setSerialLog, setAwaitingTune }

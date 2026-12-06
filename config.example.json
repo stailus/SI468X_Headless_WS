@@ -37,6 +37,9 @@
   "epgRaw": {
     "enabled": false
   },
+  "serialLog": {
+    "enabled": false
+  },
   "epgAuto": {
     "enabled": true
   },

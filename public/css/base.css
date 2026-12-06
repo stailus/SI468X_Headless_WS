@@ -357,6 +357,10 @@ input[disabled] {
   border: 1px solid var(--border, #2a3a4c); border-radius: 12px; font-size: 10px; line-height: 1.4;
 }
 .rec-pick:hover { color: var(--text, #e6edf3); }
+/* sageata: chevron desenat (caracterul ▾ iesea minuscul) */
+.rec-pick { font-size: 0; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+.rec-pick::before { content: ''; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .vol-row { position: relative; }
 .rec-menu {
   position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 50;
@@ -367,6 +371,13 @@ input[disabled] {
 .rec-menu-item:hover { background: rgba(255,255,255,.06); }
 .rec-menu-item.sel { color: #d64545; font-weight: 600; }
 @keyframes recBlink { to { visibility: hidden; } }
+
+/* SLS salvat (nu live) */
+.sls-cached-badge {
+  position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 10px;
+  background: rgba(0,0,0,0.65); color: #fff; font-size: 10px; line-height: 1.4; letter-spacing: .3px;
+  pointer-events: auto; cursor: help; white-space: nowrap;
+}
 
 /* loudness meter (loudness-ui.js) */
 .loud-row {
@@ -1049,6 +1060,45 @@ input[disabled] {
   transform: rotate(90deg);
 }
 
+/* Panou setari (themes.js toggleSettingsPanel) */
+#settingsBackdrop {
+  position: fixed; inset: 0; z-index: 9998; background: rgba(0,0,0,0.45);
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+#settingsBackdrop.open { opacity: 1; pointer-events: auto; }
+#settingsPanel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 9999; width: 300px; max-width: 88vw;
+  box-sizing: border-box; padding: 28px 22px 20px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 14px;
+  background: var(--bg2, #1b2129); border-left: 1px solid var(--border, #2a3a4c);
+  box-shadow: -10px 0 30px rgba(0,0,0,0.45);
+  transform: translateX(100%); transition: transform .22s ease;
+}
+#settingsPanel.open { transform: translateX(0); }
+#settingsPanel h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; color: var(--accent); text-align: center; }
+#settingsPanel .sp-close {
+  position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; border: none; background: transparent;
+  color: var(--muted, #8a97a8); font-size: 24px; line-height: 1; cursor: pointer;
+}
+#settingsPanel .sp-close:hover { color: var(--text, #e6edf3); }
+#settingsPanel .sp-field { display: flex; flex-direction: column; gap: 6px; }
+#settingsPanel .sp-field span {
+  font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--accent); font-weight: 600;
+}
+#settingsPanel select {
+  width: 100%; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  background: var(--bg3, #222a33); color: var(--text, #e6edf3); border: 1px solid var(--border, #2a3a4c);
+}
+#settingsPanel select:focus { outline: none; border-color: var(--accent); }
+#settingsPanel .sp-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border, #2a3a4c); text-align: center; }
+#settingsPanel .sp-setup {
+  display: block; padding: 9px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px;
+  color: var(--accent); border: 1px solid var(--accent);
+}
+#settingsPanel .sp-setup:hover { background: rgba(var(--accent-rgb, 0,210,255), 0.12); }
+#settingsPanel .sp-ver { margin-top: 10px; font-size: 11px; color: var(--muted, #8a97a8); }
+
 /* RBDS (America de Nord): TP / TA nu se folosesc */
 html.rbds .rds-eu-only { display: none; }
 
@@ -1199,3 +1249,42 @@ body.dw-active { overflow:hidden; }
   color:var(--accent,#f5c518); border:1px solid rgba(var(--accent-rgb,245,197,24),.5); background:rgba(var(--accent-rgb,245,197,24),.08); }
 .dw-link:hover { background:rgba(var(--accent-rgb,245,197,24),.18); }
 @media (prefers-reduced-motion: reduce) { .dw-bars i, .dw-beam { animation:none; } }
+
+/* ===== Ensemble: linia EId / ECC / CU + serviciile de date ale muxului (SPI, WEB) ===== */
+.ensemble-meta { display: block; }
+.mux-data { display: flex; flex-direction: column; }
+.mux-row { display: flex; align-items: center; min-width: 0; }
+.mux-row > .status-chip { flex-shrink: 0; }
+.mux-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* DAB: antetul graficului = titlu, valoarea (dBuV) langa el, lock-ul in dreapta
+   ("SIGNAL STRENGTH LOCKED" alaturate se citeau ca o singura eticheta) */
+.signal-graph-header .lock-indicator { margin-left: 14px; }
+.layout > .signal-graph-wrap .signal-graph-value { order: 1; margin-left: 14px; margin-right: auto; }
+/* FM: HD presence (bara) in dreapta antetului, unde e LOCKED pe DAB */
+.signal-graph-header .sig-hd { order: 2; display: flex; align-items: center; gap: 8px; }
+.layout:not(.fm-mode) .signal-graph-header .sig-hd { display: none !important; }
+.signal-graph-header .sig-hd .hd-level-bar { width: 140px; height: 18px; box-sizing: border-box; }
+.layout:not(.fm-mode) > .signal-graph-wrap .lock-indicator { order: 2; }
+/* EPG acum / urmeaza sub numele postului (epgnow.js) */
+.epg-now { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Ensemble: bara de capacitate (miniatura hartii) */
+.cap-mini { cursor: pointer; }
+.cap-mini-bar { position: relative; overflow: hidden; }
+.cap-mini-bar > span { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
+.cap-mini-foot { display: flex; justify-content: space-between; align-items: baseline; }
+/* volum mai scurt; masuratoarea de loudness pe acelasi rand, in dreapta (dupa REC).
+   Daca nu incape (coloana ingusta), trece pe randul urmator, nu se taie. */
+.vol-row { flex-wrap: wrap; row-gap: 8px; }
+.vol-row .vol-slider { flex: 0 1 100px; }
+.vol-row .loud-row { margin: 0 0 0 auto; padding-left: 12px; gap: 8px; height: auto; flex: 0 0 auto; font-size: 12px; }
+.vol-row .loud-bar { width: 80px; }
+@media (max-width: 760px) {
+  .vol-row .vol-slider { flex: 1 1 80px; }
+  .vol-row .loud-row { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+}
+/* telefon in Modern (mobile.js): "Service info" pliabil, filele de jos, mini-player.
+   Ascunse peste tot; modern.css le arata doar cu body.m-b (telefon + Modern + DAB) */
+.m-toggle, #mTabBar, #mMini { display: none; }
+/* loudness: cifrele au latime fixa, ca bara si textele sa nu se mute cand se schimba valorile (-9.1 / -23.7) */
+.loud-row { font-variant-numeric: tabular-nums; }
+.loud-row b { display: inline-block; min-width: 3.1em; text-align: right; }

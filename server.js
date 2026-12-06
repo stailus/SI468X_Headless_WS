@@ -8,7 +8,7 @@ const CONFIG_FILE = path.join(__dirname, 'config.json')
 const CONFIG_EXAMPLE = path.join(__dirname, 'config.example.json')
 if (!fs.existsSync(CONFIG_FILE) && fs.existsSync(CONFIG_EXAMPLE)) {
   fs.copyFileSync(CONFIG_EXAMPLE, CONFIG_FILE)
-  console.log('[INFO] config.json created from config.example.json')
+  require('./modules/logger').info('config.json created from config.example.json')
 }
 
 const CONFIG_DEFAULTS = { serial: {}, audio: {}, server: {}, scan: {}, leds: {}, antenna: {}, motDebug: {}, dab: {}, fm: { hd: {}, seek: {} }, rds: {}, ui: {}, location: {}, auth: {}, lastState: {} }
@@ -187,5 +187,5 @@ registerStream(app)
 
 const PORT = config.server?.port || 3000
 server.listen(PORT, () => {
-  info(`[INFO] Server running on http://localhost:${PORT}`)
+  info(`Server running on http://localhost:${PORT}`)
 })

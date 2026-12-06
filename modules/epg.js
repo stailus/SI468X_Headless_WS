@@ -75,7 +75,10 @@ function registerEpg(app) {
         const files = fs.readdirSync(EPG_DIR).filter(f => f.endsWith('_PI.xml'))
 
         // Filtreaza fisierele pentru EID-ul curent si data (azi daca nu e specificata)
-        const today = dateStr || new Date().toISOString().slice(0, 10).replace(/-/g, '')
+        // ziua locala a serverului (fisierele sunt pe ziua locala a postului); cu UTC, dupa miezul
+        // noptii inca se lua ziua de ieri pana la 01:00 / 02:00
+        const d = new Date(), p2 = n => String(n).padStart(2, '0')
+        const today = dateStr || `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`
 
         const matched = files.filter(f => {
             const parts = f.split('_')

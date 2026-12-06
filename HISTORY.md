@@ -1,5 +1,43 @@
 # Si468X Webserver — History
 
+## 2.2.0 — 04/12/2026
+
+### New
+- Setup → Debug: "Serial log (serial.log)" switch, off by default (before it was always on and grew without limit). When on, every receiver line is written as it arrives; above 20 MB the file moves to serial.log.old. Applies immediately, no restart.
+- DAB announcements: the ensemble map shows which announcement types each service supports (FIG 0/18, e.g. Road traffic flash), and an ANNO chip next to SLS/DLS appears while an announcement is running on the current ensemble (FIG 0/19; tooltip: type and station). Needs the matching firmware.
+- Ensemble map: service linking (FIG 0/6, e.g. the same programme on DAB or FM with its PI), frequency information (FIG 0/21) and other ensembles carrying the service (FIG 0/24), as received from the chip; they fill in over a few minutes since these FIGs repeat slowly. Needs the matching firmware.
+- Settings side panel on the main page (gear icon, like FM-DX): skin, color and language per browser ("Server default" follows Setup), link to Setup and the version. Replaces the palette button.
+- DAB: the last slideshow image of each service is kept and shown, marked "Saved" with the time it was received, when you return to a station that has no SPI/RadioDNS logo and no live SLS yet. Images stay in RAM and are written to `data/slides` only when leaving the service, every 30 minutes and at shutdown (SD card friendly).
+- DAB: programme type, language, announcement support, service linking, other ensembles and frequency information are kept per ensemble (EId) and shown in the ensemble map, marked "cache" with the time, as soon as you return to an ensemble, until they arrive live (these FIGs can take minutes). Kept in RAM and written to `data/figcache.json` only when leaving the ensemble, every 30 minutes and at shutdown.
+- DAB announcements: the ensemble map shows the announcement cluster(s) of each service next to its announcement types, and the ANNO chip tooltip gives the cluster of each running announcement and whether it is on the programme you listen to ("this programme") or on another one of its cluster ("your cluster"). Needs the matching firmware (6th field of `$SVX=`).
+- Ensemble map, service linking: the FM PI equal to the service's own SId is shown again (e.g. FM D911 hard on BAYERN 1 Schw; only the set's key, the first ID, is left out), DAB SIds of the current ensemble carry the station name ("DAB D711 (BAYERN 1 Main)"), and the sets of other services that contain this one are listed ("also in the set of BAYERN 1 Main soft LSN 193").
+- DAB+: for HE-AAC services the "Sample Rate" cell of the service info grid becomes "Codec": HE-AAC or HE-AAC v2, the output rate and the AAC core rate, e.g. "HE-AAC · 48 kHz (AAC 24 kHz + SBR)"; without SBR it shows "AAC-LC · 48 kHz" (DAB+) or "MP2 · 48 kHz" (DAB), from the component's ASCTy. The ensemble map names ASCTy 0x3F "DAB+, MPEG-4 AAC" (it covers AAC-LC, HE-AAC and HE-AAC v2). Needs the matching firmware (`SBRPS=` in `$I=`).
+
+### Changed
+- DAB saved slideshow: a service without a saved image on the current ensemble uses the newest one of the same SId saved on another ensemble of the same country (the same station on several regional muxes).
+- FM: the generated station image (no logo / cover) is 4:3 and fills the image frame; the frequency is no longer shown twice.
+- FM frequency field: numeric keypad on phones; on touch screens the frequency is also tuned when the keyboard is closed (the iPhone keypad has no Enter key).
+- FM: signal header like DAB (value next to the title); the HD level bar, renamed "HD presence", moved from the RDS / HD grids to the right of the signal header (on phones on its own line below the title).
+- Phone layout (Modern, DAB, up to 760 px), like an app: four tabs at the bottom (Player, Services, Signal, Ensemble), each showing only its cards. Player: only the player (slideshow and loudness centred, Service info folds). Signal: one-line channel bar (◀ 10B 211.648 MHz ▶, tap the channel for the list), the signal line (dBuV, lock), graph, CNR / SNR / Quality / FIC and band scan. On the other tabs a mini player above the tabs: image, station, DLS, previous / play-pause / next service of the ensemble. FM has three tabs: Player, Stations (frequency, favorites, AF list) and Signal (graph, RDS / SNR, FM band scan); ⏮ ⏭ in the mini player seek. The chosen tab is remembered in the browser, separately for DAB and FM. Desktop and Classic unchanged.
+- Modern (desktop, DAB): larger slideshow image (248×186, 4:3), reaching down to the DLS box.
+- Modern (desktop): rounded-square play button, top-aligned with the station name; DAB+ / DAB shown as a filled chip, same size as SLS / DLS.
+- FM: no "FM Radio" label above the station name (like DAB). Modern, DAB: the short name line under the station name is no longer shown (short name in the name's tooltip, SID in the info grid). In Modern the play button spans from the top of the name to the bottom of the chips row, on DAB and FM.
+- Player (DAB and FM): shorter volume slider; the loudness meter moved from under the text box to the volume row, after REC (on narrow layouts it goes to the line below).
+- The enlarged slideshow image follows new SLS images while it is open; Esc closes it.
+- DAB: "Now / Next" from the EPG (SPI) under the station name, when the ensemble's programme information has been downloaded; click opens the EPG. Its line is always reserved, so the player does not change height when the EPG appears.
+- DAB top row reorganised: the Ensemble card shows only the ensemble: name, country, EId, ECC, number of services (audio / data), a capacity bar with one segment per sub-channel (click opens the ensemble map; replaces the "Ensemble map" button) and the ensemble's data services, SPI and WEB, with their download status (moved from the station chips; they belong to the ensemble, not to the service; always shown, grey when the ensemble has none, so the card does not jump). Signal graph header: the dBuV value next to the title, the lock indicator on the right. Modern skin (desktop): CNR / SNR / Quality / FIC errors under the signal graph in the same card; the channel is shown large between the arrows, MHz below, and a click on it opens the channel list (no repeated "12D — 229.072 MHz" selector). The "Now Playing" label is no longer shown on DAB. Modern: the signal value uses the same font and size as the panel title; "Locked" is styled like the other titles. Classic: Signal Status is its own panel under Ensemble.
+- State files `fm-bandscan.json`, `dab-bandscan.json` and `epg-grab-log.json` moved from the project root to `data/` (moved automatically at the first start). `config.json` stays in the root.
+
+### Fixed
+- Modern: letters with descenders (g, p, y) in the station name overlapped the chips below.
+- HD Radio program buttons flickered under the mouse and sometimes ignored clicks: they were rebuilt on every HD status update; now only when something changes.
+- HD Radio program buttons (1, 2, 3...) were stretched on phones; now square, the same height as MAP (Modern).
+- SPI logos: a logo is kept only if the image really has the declared size; a wrong match between the MOT directory and the carousel objects could save another station's logo (e.g. Antenne NÖ 128×128 as the 320×240 logo of Radio MediaMarkt). Logo files already saved with the wrong size are skipped when shown as the station image.
+- Skin CSS (css/skins/*.css) was cached by browsers (Safari) after updates: its version now changes with each release.
+- Phone: with the EPG button visible the header buttons went past the right edge and the page scrolled sideways.
+- EPG (SPI) times were written with a fixed +02:00 offset instead of the station's own (LTO): German programmes in winter showed one hour early, and stations without LTO two hours off. Already saved EPG files keep the wrong times until downloaded again (Setup → SPI reset). "Today" in the EPG is now the server's local day, not the UTC day.
+- Startup log: "config.json created" line now has the timestamp; no duplicated [INFO] on "Server running".
+
 ## 2.1.0 — 29/11/2026
 
 ### New

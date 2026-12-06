@@ -14,9 +14,9 @@
   <meta name="theme-color" content="#00d2ff">
 
   <!-- structura paginii + skin (aspect). Skin-ul se poate schimba fara sa atinga structura -->
-  <link rel="stylesheet" href="/css/base.css?v=20261127-dw2">
+  <link rel="stylesheet" href="/css/base.css?v=20261202-loudfix">
   <!-- skin-ul (css/skins/<id>.css) il scrie themes.js aici: alegerea locala sau implicitul serverului -->
-  <script src="/js/themes.js?v=20261124-theme"></script>
+  <script src="/js/themes.js?v=20261203-desc"></script>
   <noscript><link rel="stylesheet" href="/css/skins/modern.css"></noscript>
 </head>
 <body>
@@ -47,14 +47,7 @@
     <span id="headerClock" title="Receiver local time"></span>
     <span>|</span>
     <span id="connectionCount">-</span>
-    <button id="themePickerBtn" title="Theme" aria-label="Theme" onclick="toggleThemePicker(event)"
-      style="width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12.5" r="1.5" fill="currentColor"/>
-        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.563-2.512 5.563-5.563C22 6.012 17.5 2 12 2z"/>
-      </svg>
-    </button>
-    <a href="/setup" title="Setup" aria-label="Setup" id="setupGearBtn" target="_blank">
+    <a href="/setup" title="Settings" aria-label="Settings" id="setupGearBtn" onclick="toggleSettingsPanel(event)">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -74,7 +67,16 @@
   <div class="signal-graph-wrap" style="grid-column: 1 / -1;">
     <div class="signal-graph-header">
       <div class="signal-graph-title" data-i18n="signal_strength">Signal Strength</div>
+      <div class="lock-indicator dab-only">
+        <span class="lock-label" id="lockLabel" data-i18n="no_lock">No Lock</span>
+        <div class="lock-dot" id="lock"></div>
+      </div>
       <div class="signal-graph-value" id="signalBig">-<span>dBuV</span></div>
+      <!-- FM: increderea ca exista HD Radio (HD presence, FW nou; rds-ui.js hdQualityOnSignal) -->
+      <div class="hd-level-row sig-hd" style="display:none;" title="HD presence confidence on both sidebands, 0-100%. Above 20% = HD likely present">
+        <span class="sig-hd-label" data-i18n="hd_level">HD presence</span>
+        <div class="hd-level-bar"><div class="hd-level-mask"></div><span class="hd-level-tick"></span><span class="hd-level-val">-</span></div>
+      </div>
     </div>
     <canvas id="signalCanvas" height="70"></canvas>
   </div>
@@ -124,15 +126,34 @@
       </div>
     </div>
 
-    <!-- ENSEMBLE -->
-    <div class="panel">
+    <!-- ENSEMBLE: identitatea muxului + serviciile de date ale muxului (SPI, BWS) -->
+    <div class="panel ensemble-panel">
       <div class="panel-title" data-i18n="ensemble">Ensemble</div>
       <div class="ensemble-name" id="ensemble">-</div>
-      <div class="ensemble-id" id="ensembleId">-</div>
+      <div class="ensemble-meta"><span id="ensembleCountry"></span><span class="ensemble-id" id="ensembleId">-</span><span id="ensembleMeta"></span></div>
+      <div class="ensemble-svcs" id="ensembleSvcs"></div>
       <select id="services" style="display:none"></select>
-    <!-- SIGNAL STATUS -->
+      <!-- capacitatea muxului pe sub-canale (miniatura hartii); click -> harta (capacity.js) -->
+      <div class="cap-mini" id="capMini" onclick="openCapModal()" style="visibility:hidden;">
+        <div class="cap-mini-bar" id="capMiniBar"></div>
+        <div class="cap-mini-foot"><span id="capMiniCu"></span><span class="cap-mini-open"><span data-i18n="ensemble_map">Ensemble map</span> &#8250;</span></div>
+      </div>
+      <!-- serviciile de date ale muxului: randurile raman mereu (gri cand lipsesc), ca sa nu sara cardul -->
+      <div class="mux-data">
+        <div class="mux-row" id="muxRowSpi">
+          <span class="status-chip" id="chipSpi" title="SPI: Service and Programme Information (EPG, station logos)">SPI</span>
+          <span class="mux-info" id="spiInfo">&mdash;</span>
+        </div>
+        <div class="mux-row" id="muxRowBws">
+          <span class="status-chip" id="chipBws" style="cursor:pointer;" onclick="openBwsModal()" title="Broadcast Website">WEB</span>
+          <span class="mux-info" id="bwsInfo">&mdash;</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIGNAL STATUS (modern: sub graficul de semnal) -->
+    <div class="panel signal-status-panel">
       <div id="antennaSwitchPanel" style="display:none; margin-bottom:8px;">
-        <div class="divider"></div>
         <div style="display:flex; align-items:center; justify-content:space-between;">
           <div class="panel-title" style="margin-bottom:0;">Antenna</div>
           <div style="display:flex; gap:8px;">
@@ -140,16 +161,9 @@
             <button class="btn" id="antBtn1" onclick="setAntenna(1)">ANT 2</button>
           </div>
         </div>
+        <div class="divider"></div>
       </div>
-      <div class="divider"></div>
-      <div class="lock-row">
-        <div class="panel-title" style="margin-bottom:0;" data-i18n="signal_status">Signal Status</div>
-        <div class="lock-indicator">
-          <span class="lock-label" id="lockLabel" data-i18n="no_lock">No Lock</span>
-          <div class="lock-dot" id="lock"></div>
-        </div>
-      </div>
-      <div class="divider"></div>
+      <div class="panel-title signal-status-title" data-i18n="signal_status">Signal Status</div>
       <div class="signal-section">
         <div class="sig-row">
           <div class="sig-label">CNR</div>
@@ -201,11 +215,11 @@
                   <span class="status-chip" id="chipSls" title="Slideshow (MOT) broadcast by this station">SLS</span>
                   <span class="status-chip" id="chipDls" title="Dynamic Label (DLS text) present">DLS</span>
                   <span class="status-chip" id="chipDlp" title="DL Plus — click for structured metadata" onclick="openDlPlusModal()" style="cursor:pointer;">DL+</span>
-                  <span class="status-chip" id="chipSpi" style="display:none;" title="SPI: Service and Programme Information (EPG, station logos)">SPI</span>
                   <span class="status-chip" id="chipJml" style="display:none; cursor:pointer;" onclick="openJmlModal()" title="Journaline: text news from the station">JML</span>
-                  <span class="status-chip" id="chipBws" style="display:none; cursor:pointer;" onclick="openBwsModal()" title="Broadcast Website">WEB</span>
+                  <span class="status-chip active" id="chipAnno" style="display:none;">ANNO</span>
                 </div>
               </div>
+              <div class="epg-now" id="pcEpgNow" style="visibility:hidden;" onclick="EPG.open()">&nbsp;</div>
             </div>
           </div>
           <div class="vol-row">
@@ -215,11 +229,15 @@
             <input type="range" class="vol-slider" id="pcVolSlider" min="0" max="100" value="50" oninput="updateVolume(this.value)">
             <span class="vol-value" id="pcVolValue">80</span>
             <button type="button" class="rec-btn" onclick="toggleRecording()" title="Record what you're hearing (saved on this device)"><span class="rec-dot"></span><span class="rec-label">REC</span></button>
+            <div class="loud-row"><div class="loud-bar"><div class="loud-fill"></div><div class="loud-mark"></div></div><span>I <b class="loud-i">&mdash;</b> LUFS</span><span>S <b class="loud-s">&mdash;</b></span><span>max <b class="loud-max">&mdash;</b> dBFS</span></div>
           </div>
         </div>
         <!-- COL 2: Slideshow -->
         <div style="flex-shrink:0;">
+          <span style="position:relative; display:inline-block; line-height:0;">
           <img id="slideshow" class="media-art" src="" alt="" onclick="expandSlideshow('slideshow')" style="width:200px; height:150px; object-fit:contain; cursor:pointer; display:block;">
+          <span id="slsCachedBadge" class="sls-cached-badge" style="display:none;"></span>
+          </span>
         </div>
       </div>
       <!-- ROW 2: Radio Text -->
@@ -227,7 +245,6 @@
         <div class="rt-label">DLS</div>
         <div class="rt-text" id="pcRtText"></div>
       </div>
-      <div class="loud-row"><div class="loud-bar"><div class="loud-fill"></div><div class="loud-mark"></div></div><span>I <b class="loud-i">&mdash;</b> LUFS</span><span>S <b class="loud-s">&mdash;</b></span><span>max <b class="loud-max">&mdash;</b> dBFS</span></div>
       <!-- ROW 3: Service Info -->
       <div id="serviceInfo" class="svc-info-grid"></div>
     </div>
@@ -252,9 +269,13 @@
        <div class="tune-controls fm-tune-controls" style="display:flex; gap:6px; align-items:center; justify-content:center; margin-top:8px;">
         <button class="btn tune-seek tune-seek-prev" onclick="fmSeek(-1)" title="Seek previous station" aria-label="Seek previous station"></button>
         <button class="btn tune-arrow tune-prev" onclick="fmStep(-1)" title="Previous" aria-label="Previous frequency"></button>
+        <!-- inputmode=decimal: pe telefon tastatura numerica (cu punct / virgula). Tastatura numerica de
+             pe iPhone nu are Enter -> pe ecrane tactile se acordeaza si la "Done" (change) -->
         <input type="text" id="fmFreqInput" step="0.1" min="64" max="108"
+          inputmode="decimal" enterkeyhint="go" autocomplete="off"
           style="width:80px;"
-          onkeydown="if(event.key==='Enter')fmTune()">
+          onkeydown="if(event.key==='Enter')fmTune()"
+          onchange="if(window.matchMedia('(pointer: coarse)').matches)fmTune()">
         <button class="btn tune-arrow tune-next" onclick="fmStep(1)" title="Next" aria-label="Next frequency"></button>
         <button class="btn tune-seek tune-seek-next" onclick="fmSeek(1)" title="Seek next station" aria-label="Seek next station"></button>
       </div>
@@ -316,6 +337,7 @@
             <input type="range" class="vol-slider" id="fmVolSlider" min="0" max="100" value="50" oninput="updateVolume(this.value)">
             <span class="vol-value" id="fmVolValue">80</span>
             <button type="button" class="rec-btn" onclick="toggleRecording()" title="Record what you're hearing (saved on this device)"><span class="rec-dot"></span><span class="rec-label">REC</span></button>
+            <div class="loud-row"><div class="loud-bar"><div class="loud-fill"></div><div class="loud-mark"></div></div><span>I <b class="loud-i">&mdash;</b> LUFS</span><span>S <b class="loud-s">&mdash;</b></span><span>max <b class="loud-max">&mdash;</b> dBFS</span></div>
           </div>
 	    </div>
 	    <div class="album-art-frame" style="flex-shrink:0; width:200px; height:150px; position:relative;">
@@ -339,7 +361,6 @@
 	    <div class="rt-text" id="fmRT" data-i18n="no_data">No data</div>
 		<div class="rt-text" id="hdSubchannelName" style="display:none;">-</div>
 	  </div>
-	  <div class="loud-row"><div class="loud-bar"><div class="loud-fill"></div><div class="loud-mark"></div></div><span>I <b class="loud-i">&mdash;</b> LUFS</span><span>S <b class="loud-s">&mdash;</b></span><span>max <b class="loud-max">&mdash;</b> dBFS</span></div>
 	  <!--<div class="rt-box" id="hdSubchannelBox" style="margin-top:8px; display:none;">
 	    <div class="rt-label" data-i18n="subchannel">Subchannel</div>
 	    <div class="rt-text" id="hdSubchannelName">-</div>
@@ -370,13 +391,6 @@
           <div class="svc-info-label" data-i18n="audio">AUDIO</div>
           <div class="svc-info-value"><span id="fmStereoBadge" class="badge badge-stereo" style="display:none;">Stereo</span><span id="fmMonoText" class="badge badge-mono">Mono</span></div>
         </div>
-        <!-- HD level (FW nou, doar cu HD Radio activ): increderea ca exista HD, inainte de prindere -->
-        <div class="svc-info-row hd-level-row" style="display:none;">
-          <div class="svc-info-label" title="HD presence confidence on both sidebands, 0-100%. Above 20% = HD likely present" data-i18n="hd_level">HD LEVEL</div>
-          <div class="svc-info-value">
-            <div class="hd-level-bar"><div class="hd-level-mask"></div><span class="hd-level-tick"></span><span class="hd-level-val">-</span></div>
-          </div>
-        </div>
       </div>
       <!-- HD Info Grid: inlocuieste grila RDS cat timp HD e prins (hd.js renderHdInfoGrid) -->
       <div class="svc-info-grid" id="hdInfoGrid" style="margin-top:12px; display:none;">
@@ -384,12 +398,6 @@
         <div class="svc-info-row"><div class="svc-info-label" title="Primary service mode (MP1 = hybrid, MP3 = extended hybrid) · channel of the selected program (P1 = main, P3 = secondary, SPS)" data-i18n="service_mode">SERVICE MODE</div><div class="svc-info-value" id="hdGridMode">-</div></div>
         <div class="svc-info-row"><div class="svc-info-label" title="Digital carrier-to-noise (Cd/No). ~54 = lock threshold, 58+ = stable">DIGITAL C/N</div><div class="svc-info-value" id="hdGridCdnr">-</div></div>
         <div class="svc-info-row"><div class="svc-info-label" title="Audio frames received with errors per second (core + enhanced). 0 = clean" data-i18n="audio_errors">AUDIO ERRORS</div><div class="svc-info-value" id="hdGridErr">-</div></div>
-        <div class="svc-info-row hd-level-row" style="display:none;">
-          <div class="svc-info-label" title="HD presence confidence on both sidebands, 0-100%. Above 20% = HD likely present" data-i18n="hd_level">HD LEVEL</div>
-          <div class="svc-info-value">
-            <div class="hd-level-bar"><div class="hd-level-mask"></div><span class="hd-level-tick"></span><span class="hd-level-val">-</span></div>
-          </div>
-        </div>
         <div class="svc-info-row"><div class="svc-info-label" title="Digital audio quality indicator (DAAI) of the selected program, in % of the maximum" data-i18n="audio_quality">AUDIO QUALITY</div>
           <div class="svc-info-value"><div class="hd-level-bar" id="hdAudioBar"><div class="hd-level-mask"></div><span class="hd-level-val">-</span></div></div></div>
       </div>
@@ -435,17 +443,20 @@
 <script src="/js/constants.js?v=20261125-cu"></script>
 <script src="/js/epg.js?v=20261118-sec"></script>
 <script src="/js/audio.js?v=20261121-vol"></script>
-<script src="/js/hd.js?v=20261121-mode"></script>
-<script src="/js/rds-ui.js?v=20261128-hdpre"></script>
+<script src="/js/hd.js?v=20261202-btn"></script>
+<script src="/js/rds-ui.js?v=20261202-hdpres2"></script>
 <script src="/js/hdmap-ui.js?v=20261120-mapdig2"></script>
 <script src="/js/bandscan.js?v=20261119-hd"></script>
-<script src="/js/fm.js?v=20261127-agc"></script>
-<script src="/js/dab.js?v=20261127-act6"></script>
+<script src="/js/fm.js?v=20261202-art43"></script>
+<script src="/js/dab.js?v=20261203-codec3"></script>
 <script src="/js/signal.js?v=20261127-agc"></script>
-<script src="/js/capacity.js?v=20261125-mp2"></script>
+<script src="/js/capacity.js?v=20261203-codec3"></script>
 <script src="/js/epg-lock.js?v=1"></script>
-<script src="/js/main.js?v=20261127-dw"></script>
-<script src="/js/record.js?v=20261129-rec"></script>
+<script src="/js/main.js?v=20261201-ens"></script>
+<script src="/js/epgnow.js?v=20261201-top"></script>
+<script src="/js/mobile.js?v=20261202-fmtabs"></script>
+<script src="/js/record.js?v=20261202-pick"></script>
+<script src="/js/anno.js?v=20261203-cluster"></script>
 <script src="/js/loudness-ui.js?v=20261129-loud"></script>
 <script src="/js/fmtx.js?v=20261121-pin"></script>
 <script src="/js/media-session.js?v=20260829-artwork6"></script>

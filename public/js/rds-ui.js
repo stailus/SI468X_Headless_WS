@@ -95,13 +95,13 @@ function buildHdModalHtml() {
   const mapSlot = `<div id="hdMapSlot"></div>`
   // Receptie HD: valorile se actualizeaza pe loc (hdQualityUpdate), fara re-randare
   const q = (id, title) => `<span id="${id}" title="${title}">-</span>`
-  const levelRow = row('HD level',      q('hdqLevel', 'HD presence confidence, both sidebands (0-100, >20 = HD likely)'))
+  const levelRow = row((typeof t === 'function' && t('hd_level') !== 'hd_level' ? t('hd_level') : 'HD presence'), q('hdqLevel', 'HD presence confidence, both sidebands (0-100, >20 = HD likely)'))
   const recep = levelRow
     + row('Digital C/N',   q('hdqCdnr',  'Digital carrier-to-noise (Cd/No). ~54 = lock threshold, 58+ = stable'))
     + row('Audio quality', q('hdqDaai',  'DAAI for the selected program, in % of the maximum'))
     + row('Audio errors',  q('hdqErr',   'Audio frames received with errors per second (core / enhanced)'))
   if (!st && !al && !pty) {
-    // fara date HD: doar HD level (restul ar fi doar liniute)
+    // fara date HD: doar HD presence (restul ar fi doar liniute)
     return levelRow + `<div class="mi-empty" style="padding:18px 0;">No HD Radio station data on this frequency</div>` + mapSlot
   }
   let html = recep
@@ -196,7 +196,7 @@ function hdQualityUpdate() {
   set('hdqDaai',  dig && typeof st.daai === 'number' ? Math.round(st.daai * 4 / 63 * 100) + '%' : '-')
   set('hdqErr',   dig && hdSigQ.aerrs !== null ? `${hdSigQ.aerrs} / ${hdSigQ.eerrs} per s` : '-')
 }
-// Randul HD LEVEL din grila RDS: apare de la 20% (pragul cipului pentru "HD probabil prezent")
+// HD presence (antetul graficului de semnal pe FM): apare de la 20% (pragul cipului pentru "HD probabil prezent")
 // si dispare dupa 5 s sub 15%, ca sa nu clipeasca la limita. Sub 20% valoarea e zgomot:
 // un post analogic puternic da cateva procente doar din energia proprie pe benzile laterale.
 // La schimbarea frecventei se ascunde imediat.
@@ -222,10 +222,10 @@ function hdQualityOnSignal(d) {
   const v = Math.max(0, Math.min(100, hdSigQ.level || 0))
   const pre = hdPreVisible(v)
   document.querySelectorAll('.hd-level-row').forEach(row => {
-    // grila HD (dupa prindere): mereu; grila RDS: doar cand cipul crede ca exista HD
-    // RBDS (America de Nord, unde exista HD): mereu, ca inainte. RDS: doar de la 20%.
+    // HD prins: mereu; altfel doar cand cipul crede ca exista HD (de la 20%).
+    // RBDS (America de Nord, unde exista HD): mereu, ca inainte.
     const rbds = document.documentElement.classList.contains('rbds')
-    const show = on && (row.closest('#hdInfoGrid') || rbds ? true : pre)
+    const show = on && ((typeof hdDigital !== 'undefined' && hdDigital) || rbds || pre)
     row.style.display = show ? '' : 'none'
     if (!show) return
     const m = row.querySelector('.hd-level-mask'); if (m) m.style.width = (100 - v) + '%'

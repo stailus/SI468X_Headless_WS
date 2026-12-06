@@ -1452,3 +1452,37 @@ html #serviceInfo .svc-info-row > .badge {
   box-sizing: border-box; height: 26px; line-height: 24px; padding: 0 9px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* ===== Ensemble: EId / ECC / CU, randurile SPI si WEB ===== */
+.ensemble-meta { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
+.ensemble-meta .ensemble-id { letter-spacing: 2px; }
+.mux-data { gap: 6px; margin-top: 10px; }
+.mux-data:has(.mux-row:not([style*="none"])) { border-top: 1px solid var(--border); padding-top: 10px; }
+.mux-row { gap: 10px; }
+.mux-info { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
+.signal-graph-header .lock-label { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; margin-right: 6px; }
+
+/* EPG acum / urmeaza sub numele postului */
+.epg-now { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; margin-top: 8px; }
+.epg-now:hover { color: var(--text); }
+.epg-now .epg-now-tag { font-family: 'Orbitron', monospace; font-size: 9px; letter-spacing: 2px; color: var(--accent); margin-right: 4px; }
+.epg-now .epg-now-time { color: var(--text-bright); }
+
+/* DAB: fara eticheta "Now Playing" (ramane loc pentru linia EPG fara sa creasca panoul) */
+.layout:not(.fm-mode) .col-center.dab-only .now-playing-label,
+.layout.fm-mode .col-center.fm-only .now-playing-label { display: none; }
+
+/* ===== Ensemble: tara/EId/ECC, servicii, bara de capacitate, SPI/WEB mereu prezente ===== */
+.ensemble-svcs { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; margin-top: 3px; }
+.cap-mini { margin-top: 10px; }
+.cap-mini-bar { height: 10px; background: rgba(255,255,255,0.06); border: 1px solid var(--border); }
+.cap-mini-bar > span { border-right: 1px solid rgba(0,0,0,0.5); }
+.cap-mini-foot { font-size: 10px; color: var(--text-dim); letter-spacing: 1px; margin-top: 4px; }
+.cap-mini:hover .cap-mini-open { color: var(--accent); }
+.status-chip.off { opacity: 0.4; }
+.mux-row:has(.status-chip.off) .mux-info { opacity: 0.6; }
+
+/* coloana playerului e ingusta: volumul ramane lat, loudness pe randul de dedesubt */
+.vol-row .vol-slider { flex: 1 1 80px; }
+.vol-row .loud-row { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+.vol-row .loud-row { font-size: 11px; gap: 6px; } .vol-row .loud-bar { width: 60px; }

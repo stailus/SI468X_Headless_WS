@@ -230,8 +230,18 @@ function renderBwsChip() {
   const chip = document.getElementById('chipBws')
   if (!chip) return
   const s = bwsState
-  chip.style.display = (s && s.available) ? '' : 'none'
-  if (!s || !s.available) return
+  // randul WEB din cardul Ensemble (BWS tine de mux, nu de serviciu)
+  const info = document.getElementById('bwsInfo')
+  // randul WEB ramane mereu in card; fara BWS pe mux: gri, "Not on this ensemble"
+  chip.classList.toggle('off', !(s && s.available))
+  if (!s || !s.available) {
+    chip.classList.remove('active', 'loading'); chip.style.removeProperty('--sls-pct')
+    chip.title = 'Broadcast Website'
+    if (info) info.textContent = t('mux_not_on')
+    return
+  }
+  if (info) info.textContent = s.loading ? `${s.total ? Math.round(s.done / s.total * 100) + '% · ' : ''}${s.done || 0}${s.total ? '/' + s.total : ''} files`
+    : s.have ? (s.name || 'Website') + (s.complete === false ? ' (partial)' : '') : (s.name || 'Not downloaded yet')
   chip.classList.toggle('loading', !!s.loading)
   chip.classList.toggle('active', !!(s.have || s.loading))
   if (s.loading) chip.style.setProperty('--sls-pct', Math.max(4, s.total ? Math.round(s.done / s.total * 100) : 0) + '%')
@@ -240,6 +250,9 @@ function renderBwsChip() {
   chip.title = base + '\n' + (s.loading ? `Downloading${s.total ? `: ${s.done} of ${s.total} files` : '…'}` :
     s.have ? `Downloaded ${s.ts ? new Date(s.ts).toLocaleString() : ''}${s.complete ? '' : ' (partial)'}` : 'Not downloaded yet')
 }
+// randurile SPI / WEB din cardul Ensemble: starea initiala (gri) si textele in limba aleasa
+document.addEventListener('i18n:applied', () => { renderBwsChip(); renderSpiChip() })
+
 function resetBws() {
   bwsState = null; renderBwsChip()
   const ov = document.getElementById('bwsModalOverlay'); if (ov) ov.style.display = 'none'
@@ -297,10 +310,26 @@ function spiKindsText(k) {
   const part = (lbl, c) => c && c.total ? `${lbl} ${c.done}/${c.total}` : ''
   return [part('Programme', k.pi), part('Service info', k.si), part('Groups', k.gi), part('Logos', k.img), part('Other', k.other)].filter(Boolean).join(' · ')
 }
+// pe scurt, pentru randul SPI din cardul Ensemble: "41 logos · EPG 3"
+function spiShortText(k) {
+  if (!k) return ''
+  const n = c => c && c.total ? c.done : 0
+  return [n(k.img) ? `${n(k.img)} logos` : '', n(k.pi) ? `EPG ${n(k.pi)}` : '', n(k.si) ? 'service info' : ''].filter(Boolean).join(' · ')
+}
 function renderSpiChip() {
   const chip = document.getElementById('chipSpi')
   if (!chip) return
-  chip.style.display = (spiState && spiState.available && hasDataService) ? '' : 'none'
+  // randul SPI din cardul Ensemble (SPI tine de mux, nu de serviciu)
+  const info = document.getElementById('spiInfo')
+  // randul SPI ramane mereu in card; fara SPI pe mux: gri, "Not on this ensemble"
+  const avail = !!(spiState && spiState.available && hasDataService)
+  chip.classList.toggle('off', !avail)
+  if (!avail) {
+    chip.classList.remove('active', 'loading'); chip.style.removeProperty('--sls-pct')
+    chip.title = 'SPI: Service and Programme Information (EPG, station logos)'
+    if (info) info.textContent = t('mux_not_on')
+    return
+  }
   const base = 'SPI: Service and Programme Information (EPG, station logos)'
   // grab pornit, dar directorul MOT inca nu a venit (primele ~15 s): bara la minim
   const prog = spiProg || (spiState && spiState.loading ? { done: 0, total: 0 } : null)
@@ -310,6 +339,7 @@ function renderSpiChip() {
     chip.style.setProperty('--sls-pct', Math.max(4, pct) + '%')
     chip.title = `${base}\nDownloading${prog.total ? `: ${prog.done} of ${prog.total} files` : '…'}` +
       (prog.kinds ? `\n${spiKindsText(prog.kinds)}` : '')
+    if (info) info.textContent = prog.total ? `${pct}% · ${prog.done}/${prog.total} files` : 'Downloading…'
     return
   }
   chip.classList.remove('loading')
@@ -317,6 +347,7 @@ function renderSpiChip() {
   const have = !!(spiState && spiState.have)
   chip.classList.toggle('active', have)
   chip.title = `${base}\n${have ? 'Downloaded' : 'Not downloaded yet'}` + (have && spiState.kinds ? `\n${spiKindsText(spiState.kinds)}` : '')
+  if (info) info.textContent = have ? (spiShortText(spiState.kinds) || 'Downloaded') : 'Not downloaded yet'
 }
 // Logo-urile SPI (32x32) pentru lista de servicii: harta SID -> URL, de la server.
 // Se reincarca dupa fiecare descarcare SPI terminata (pot aparea logo-uri noi).
@@ -329,7 +360,7 @@ function loadSpiLogos() {
 }
 loadSpiLogos()
 
-function resetSpiChip() { spiState = null; spiProg = null; epgDataAvailable = false; updateEpgBtn(); renderSpiChip() }
+function resetSpiChip() { spiState = null; spiProg = null; epgDataAvailable = false; updateEpgBtn(); renderSpiChip(); if (typeof epgNowUpdate === 'function') epgNowUpdate(false) }
 
 // Bara de progres sub chip-ul SLS: pct 0..90 = descarcare in curs, 100 = gata (se umple
 // si dispare), -1 = ascunde. Daca nu mai vine nimic 60 s (imagine pierduta), dispare.
@@ -413,6 +444,7 @@ function wsConnect() {
     try { msg = JSON.parse(event.data) } catch(e) { return }
     // mesajele asteapta (in ordine) incarcarea limbii, ca textele din JS sa iasa deja traduse
     msgQueue = msgQueue.then(async () => {
+      if (msg && msg.type === 'fullState' && msg.uiLang) window._serverLang = msg.uiLang   // pentru "limba serverului" din meniu
       if (msg && msg.type === 'fullState' && msg.uiLang && typeof I18N !== 'undefined' &&
           !localStorage.getItem('ui_lang') && I18N.lang !== msg.uiLang) {
         try { await I18N.set(msg.uiLang, false) } catch {}
@@ -643,6 +675,22 @@ const img = document.getElementById('slideshow')
 
 
 
+// Marcaj pe imagine cand e ultimul SLS salvat (nu live): "Saved · 30/11 14:22"
+function setSlsCachedBadge(ts) {
+  const b = document.getElementById('slsCachedBadge')
+  if (!b) return
+  if (!ts) { b.style.display = 'none'; delete b.dataset.ts; return }
+  const d = new Date(ts), p = n => String(n).padStart(2, '0')
+  b.dataset.ts = ts
+  b.textContent = t('sls_saved') + ' \u00b7 ' + p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+  b.title = t('sls_saved_title')
+  b.style.display = ''
+}
+document.addEventListener('i18n:applied', () => {
+  const b = document.getElementById('slsCachedBadge')
+  if (b && b.dataset.ts) setSlsCachedBadge(Number(b.dataset.ts))
+})
+
 function handleMessage(msg) {
   if (typeof recOnRadioEvent === 'function') recOnRadioEvent(msg)   // record.js: despartire la schimbarea postului
   switch(msg.type) {
@@ -717,7 +765,11 @@ function handleMessage(msg) {
         img.src = `data:${msg.slideshowMime || 'image/jpeg'};base64,` + msg.slideshow
         // activeaza chip SLS doar daca e imagine reala (nu default)
         if (msg.hasSlideshow) document.getElementById('chipSls')?.classList.add('active')
+        setSlsCachedBadge(msg.slideshowSource === 'cached' ? msg.slideshowReceived : null)
       }
+      if (typeof updateAnnouncements === 'function') updateAnnouncements(msg.announcements || [])
+      if (typeof capSetFreqInfo === 'function') capSetFreqInfo(msg.freqInfo || [])
+      if (typeof capSetFreqInfoCache === 'function') capSetFreqInfoCache(msg.freqInfoCache || null)
       // FM fullState
       if (msg.mode) setMode(msg.mode)
       if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); drawFmSpectrum(); if (typeof hdMapIndRefresh === 'function') hdMapIndRefresh() }
@@ -819,6 +871,19 @@ function handleMessage(msg) {
 
     case 'servicesList':
       populateServices(msg.data, null)
+      if (typeof updateAnnouncements === 'function') updateAnnouncements(_annoActive)   // numele serviciului din tooltip
+      break
+
+    case 'announcements':
+      if (typeof updateAnnouncements === 'function') updateAnnouncements(msg.data)
+      break
+
+    case 'freqInfo':
+      if (typeof capSetFreqInfo === 'function') capSetFreqInfo(msg.data)
+      break
+
+    case 'freqInfoCache':
+      if (typeof capSetFreqInfoCache === 'function') capSetFreqInfoCache(msg.data)
       break
 
     case 'hasDataService':
@@ -849,6 +914,7 @@ function handleMessage(msg) {
       epgDataAvailable = !!msg.epg
       updateEpgBtn()
       renderSpiChip()
+      if (typeof epgNowUpdate === 'function') epgNowUpdate(false)
       break
     case 'epgProgress':
       spiProg = msg.active ? msg : null
@@ -859,6 +925,7 @@ function handleMessage(msg) {
       break
     case 'epgGrabStatus':
       if (msg.status === 'done' && msg.logoCount) loadSpiLogos()   // logo-uri SPI noi -> lista de servicii
+      if (msg.status === 'done' && typeof epgNowUpdate === 'function') epgNowUpdate(true)   // EPG nou -> acum / urmeaza
       if (typeof EPG !== 'undefined' && EPG.onGrabStatus) EPG.onGrabStatus(msg)
       // feedback la locked (non-owner a incercat sa opreasca)
       if (msg.status === 'locked') {
@@ -889,6 +956,7 @@ function handleMessage(msg) {
       if (shouldIgnoreStaleService(msg.id, msg.sid)) break
       activeService = String(msg.id)
       window._activeSid = msg.sid || null
+      if (typeof epgNowUpdate === 'function') epgNowUpdate(false)
       servicesDropdown.value = String(msg.id)
       setTimeout(() => {
         document.getElementById('pcStationTitle').textContent = getStationName(msg.id)
@@ -974,8 +1042,9 @@ function handleMessage(msg) {
 
     case 'image':
       img.src = `data:${msg.mime || 'image/jpeg'};base64,` + msg.data
-      // logo-ul SPI (source:'logo') tine locul SLS-ului, dar nu e SLS -> chip-ul ramane stins
-      if (!msg.isDefault && msg.source !== 'logo') { document.getElementById('chipSls')?.classList.add('active'); slsProgress(100) }
+      // logo-ul SPI (source:'logo') si SLS-ul salvat (source:'cached') tin locul SLS-ului, dar nu sunt live -> chip-ul ramane stins
+      if (!msg.isDefault && msg.source !== 'logo' && msg.source !== 'cached') { document.getElementById('chipSls')?.classList.add('active'); slsProgress(100) }
+      setSlsCachedBadge(msg.source === 'cached' ? msg.received : null)
       break
 
     case 'slsRx':
@@ -994,11 +1063,14 @@ function handleMessage(msg) {
       document.getElementById('pcAudioType').textContent = 'DAB+'
       document.getElementById('chipSls')?.classList.remove('active'); slsProgress(-1)
       document.getElementById('chipDls')?.classList.remove('active')
+      setSlsCachedBadge(null)
       resetSpiChip()
       resetJml()
       resetBws()
       document.getElementById('ensemble').textContent = '-'
       document.getElementById('ensembleId').textContent = '-'
+      document.getElementById('ensembleMeta').textContent = ''
+      if (typeof capUpdateMeta === 'function') capUpdateMeta()
       document.getElementById('headerEnsemble').textContent = '-'
       servicesDropdown.innerHTML = ''
       document.getElementById('serviceInfo').innerHTML = ''
@@ -1067,6 +1139,7 @@ function handleMessage(msg) {
       if (shouldIgnoreStaleService(msg.id, msg.sid)) break
       activeService = String(msg.id)
       window._activeSid = msg.sid || null
+      if (typeof epgNowUpdate === 'function') epgNowUpdate(false)
       markActiveServiceInList()
       document.getElementById('chipSls')?.classList.remove('active'); slsProgress(-1)
       document.getElementById('chipDls')?.classList.remove('active')

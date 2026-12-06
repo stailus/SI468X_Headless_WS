@@ -206,6 +206,9 @@ function recEnsurePicker(btn) {
       menu.appendChild(it)
     }
     menu.style.display = ''
+    // meniul se deschide deasupra sagetii (nu la capatul randului)
+    menu.style.right = 'auto'
+    menu.style.left = Math.max(0, pick.offsetLeft + pick.offsetWidth - menu.offsetWidth) + 'px'
   }
   btn._pick = pick
   return pick

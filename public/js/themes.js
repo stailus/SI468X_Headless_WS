@@ -144,6 +144,10 @@ function resetSkin() {
   applySkin(window._serverDefaultSkin || document.documentElement.getAttribute('data-server-skin') || 'modern', false)
 }
 
+// versiunea CSS-ului de skin: se schimba la fiecare modificare in css/skins/*.css, ca browserele
+// (Safari pe telefon mai ales) sa nu foloseasca varianta veche din cache
+const SKIN_CSS_V = '20261203-desc'
+
 // Pagina principala (<html data-skin>): scrie <link id="skinCss"> in timpul parsarii, cu skin-ul
 // ales local sau implicitul serverului. Fiind scris in <head>, browserul asteapta CSS-ul inainte
 // sa afiseze ceva - nu mai apare pagina fara aspect la Ctrl+F5.
@@ -161,7 +165,7 @@ function resetSkin() {
   root.setAttribute('data-skin', id)
   // daca skin-ul ales local nu mai exista pe server (404), revine la modern. Eroarea poate veni si
   // dintr-un @import esuat (ex. Google Fonts fara internet) -> se verifica intai ca fisierul lipseste.
-  document.write('<link rel="stylesheet" id="skinCss" href="/css/skins/' + id + '.css?v=20261124-modern"' +
+  document.write('<link rel="stylesheet" id="skinCss" href="/css/skins/' + id + '.css?v=' + SKIN_CSS_V + '"' +
     ' onerror="skinCssMissing(this)">')
 })()
 
@@ -181,6 +185,15 @@ function loadSkinList() {
 }
 
 // ===== SELECTOR TEMA IN UI (per-client, salvat local) =====
+// Limbile de pe server (/lang) cu numele lor (_name din fiecare fisier); o singura data
+let _langListP = null
+function loadLangList() {
+  if (!_langListP) _langListP = fetch('/lang').then(r => r.json()).catch(() => ['en'])
+    .then(codes => Promise.all(codes.map(c => I18N.loadLang(c).then(d => ({ code: c, name: (d && d._name) || c })))))
+    .then(list => list.sort((a, b) => a.name.localeCompare(b.name)))
+  return _langListP
+}
+
 function toggleThemePicker(ev) {
   if (ev) ev.stopPropagation()
   let pop = document.getElementById('themePickerPopup')
@@ -261,6 +274,46 @@ function toggleThemePicker(ev) {
   }
   if (localTheme) pop.appendChild(resetRow)    // doar cand exista o alegere locala
 
+  // Limba: alegerea fiecarui utilizator (localStorage 'ui_lang'), implicit cea din Setup
+  if (typeof I18N !== 'undefined') {
+    const langSep = document.createElement('div')
+    langSep.className = 'theme-pop-sep'
+    langSep.style.cssText = 'border-top:1px solid var(--border);margin:6px 0;'
+    pop.appendChild(langSep)
+    const langHead = document.createElement('div')
+    langHead.className = 'theme-pop-head'
+    langHead.textContent = 'Language'
+    pop.appendChild(langHead)
+    const sel = document.createElement('select')
+    sel.style.cssText = 'width:calc(100% - 12px);margin:4px 6px 2px;padding:5px 6px;border-radius:5px;background:var(--bg3,#111b26);color:var(--text,#c9d1d9);border:1px solid var(--border);font-size:12px;cursor:pointer;'
+    pop.appendChild(sel)
+    loadLangList().then(list => {
+      const local = (() => { try { return localStorage.getItem('ui_lang') } catch (e) { return null } })()
+      const srv = window._serverLang || 'en'
+      const srvName = (list.find(l => l.code === srv) || {}).name || srv
+      const o0 = document.createElement('option')
+      o0.value = ''
+      o0.textContent = 'Server default (' + srvName + ')'
+      sel.appendChild(o0)
+      list.forEach(l => {
+        const o = document.createElement('option')
+        o.value = l.code
+        o.textContent = l.name
+        sel.appendChild(o)
+      })
+      sel.value = local && list.some(l => l.code === local) ? local : ''
+    })
+    sel.onchange = async () => {
+      if (!sel.value) {
+        try { localStorage.removeItem('ui_lang') } catch (e) {}
+        await I18N.set(window._serverLang || 'en', false)
+      } else {
+        await I18N.set(sel.value, true)
+      }
+      document.getElementById('themePickerPopup')?.remove()
+    }
+  }
+
   document.body.appendChild(pop)
   // inchidere la click in afara
   setTimeout(() => {
@@ -274,3 +327,121 @@ function toggleThemePicker(ev) {
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { THEMES, applyTheme, applySkin }
+
+// ===== PANOU SETARI (rotita din header, ca la FM-DX) =====
+// Alegerile fiecarui browser: skin, culoare, limba (salvate local). Jos: Setup (admin) si versiunea.
+function closeSettingsPanel() {
+  document.getElementById('settingsPanel')?.classList.remove('open')
+  document.getElementById('settingsBackdrop')?.classList.remove('open')
+}
+
+function toggleSettingsPanel(ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation() }
+  let panel = document.getElementById('settingsPanel')
+  if (panel && panel.classList.contains('open')) { closeSettingsPanel(); return }
+  if (!panel) {
+    const bd = document.createElement('div')
+    bd.id = 'settingsBackdrop'
+    bd.onclick = closeSettingsPanel
+    document.body.appendChild(bd)
+    panel = document.createElement('aside')
+    panel.id = 'settingsPanel'
+    document.body.appendChild(panel)
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettingsPanel() })
+    document.addEventListener('i18n:applied', () => { if (panel.classList.contains('open')) buildSettingsPanel(panel) })
+  }
+  buildSettingsPanel(panel)
+  // reflow, apoi animatia de intrare
+  void panel.offsetWidth
+  panel.classList.add('open')
+  document.getElementById('settingsBackdrop').classList.add('open')
+}
+
+function buildSettingsPanel(panel) {
+  const tt = (k, def) => { const v = (typeof t === 'function') ? t(k) : k; return v && v !== k ? v : def }
+  const ls = k => { try { return localStorage.getItem(k) } catch (e) { return null } }
+  const def = tt('set_server_default', 'Server default')
+  panel.innerHTML = ''
+
+  const close = document.createElement('button')
+  close.className = 'sp-close'
+  close.setAttribute('aria-label', 'Close')
+  close.innerHTML = '&times;'
+  close.onclick = closeSettingsPanel
+  panel.appendChild(close)
+
+  const h = document.createElement('h2')
+  h.textContent = tt('settings_title', 'Settings')
+  panel.appendChild(h)
+
+  const field = (label) => {
+    const wrap = document.createElement('label')
+    wrap.className = 'sp-field'
+    const s = document.createElement('span')
+    s.textContent = label
+    const sel = document.createElement('select')
+    wrap.appendChild(s); wrap.appendChild(sel)
+    panel.appendChild(wrap)
+    return { wrap, sel }
+  }
+  const opt = (sel, value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o) }
+
+  // Skin (doar daca serverul are mai multe)
+  const skin = field(tt('set_skin', 'Skin'))
+  skin.wrap.style.display = 'none'
+  loadSkinList().then(list => {
+    if (!list || list.length < 2) return
+    const srvId = window._serverDefaultSkin || document.documentElement.getAttribute('data-server-skin') || 'modern'
+    const srvName = (list.find(s => s.id === srvId) || {}).name || srvId
+    opt(skin.sel, '', def + ' (' + srvName + ')')
+    list.forEach(s => opt(skin.sel, s.id, s.name))
+    const local = ls('ui_skin')
+    skin.sel.value = local && list.some(s => s.id === local) ? local : ''
+    skin.wrap.style.display = ''
+  })
+  skin.sel.onchange = () => { if (skin.sel.value) applySkin(skin.sel.value, true); else resetSkin() }
+
+  // Culoare
+  const col = field(tt('set_color', 'Color'))
+  const srvTheme = window._serverDefaultTheme || 'cyan'
+  opt(col.sel, '', def + ' (' + (THEMES[srvTheme] || THEMES.cyan).name + ')')
+  Object.entries(THEMES).forEach(([id, th]) => opt(col.sel, id, th.name))
+  const lt = ls('ui_theme')
+  col.sel.value = lt && THEMES[lt] ? lt : ''
+  col.sel.onchange = () => {
+    if (col.sel.value) applyTheme(col.sel.value)
+    else { try { localStorage.removeItem('ui_theme') } catch (e) {} applyThemeVarsOnly(srvTheme) }
+  }
+
+  // Limba
+  if (typeof I18N !== 'undefined') {
+    const lang = field(tt('set_language', 'Language'))
+    loadLangList().then(list => {
+      const srv = window._serverLang || 'en'
+      opt(lang.sel, '', def + ' (' + ((list.find(l => l.code === srv) || {}).name || srv) + ')')
+      list.forEach(l => opt(lang.sel, l.code, l.name))
+      const local = ls('ui_lang')
+      lang.sel.value = local && list.some(l => l.code === local) ? local : ''
+    })
+    lang.sel.onchange = async () => {
+      if (!lang.sel.value) { try { localStorage.removeItem('ui_lang') } catch (e) {} await I18N.set(window._serverLang || 'en', false) }
+      else await I18N.set(lang.sel.value, true)
+    }
+  }
+
+  // Setup (admin) + versiune
+  const foot = document.createElement('div')
+  foot.className = 'sp-foot'
+  const a = document.createElement('a')
+  a.href = '/setup'
+  a.target = '_blank'
+  a.className = 'sp-setup'
+  a.textContent = tt('set_open_setup', 'Setup (admin)') + ' →'
+  foot.appendChild(a)
+  const ver = (document.getElementById('buildBadge')?.textContent || '').trim()
+  const v = document.createElement('div')
+  v.className = 'sp-ver'
+  v.textContent = 'Si468X Webserver' + (ver ? ' ' + ver : '')
+  foot.appendChild(v)
+  panel.appendChild(foot)
+}

@@ -893,6 +893,13 @@ const setupHTML = `<!DOCTYPE html>
               </label>
               <span>Save raw EPG (data/epg/raw)</span>
             </div>
+            <div class="toggle-wrap" style="margin-top:12px;" title="Every line from the receiver is written to serial.log as it arrives (for debugging). Off: nothing is written. Above 20 MB the file is moved to serial.log.old.">
+              <label class="toggle">
+                <input type="checkbox" id="serialLogEnabled">
+                <span class="toggle-slider"></span>
+              </label>
+              <span>Serial log (serial.log)</span>
+            </div>
           </div>
         </div>
         <!-- dreapta: FM (+ HD Radio pe acelasi rand); setarile apar doar cu FM activ -->
@@ -1285,6 +1292,16 @@ async function loadCurrentConfig() {
     })
   })
 
+  const serialLogEl = document.getElementById('serialLogEnabled')
+  serialLogEl.checked = currentConfig.serialLog?.enabled === true
+  serialLogEl.addEventListener('change', async function() {
+    await fetch('/setup/seriallog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: this.checked })
+    })
+  })
+
   const epgAutoEl = document.getElementById('epgAutoEnabled')
   epgAutoEl.checked = currentConfig.epgAuto?.enabled !== false   // implicit pornit
   epgAutoEl.addEventListener('change', async function() {
@@ -1526,7 +1543,7 @@ async function saveConfig() {
     scan: { autoScanOnStart: document.getElementById('autoScanEnabled').checked },
     leds: { enabled: document.getElementById('ledsEnabled').checked },
     antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'] },
-    motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, epgRaw: { enabled: document.getElementById('epgRawEnabled').checked }, epgAuto: { enabled: document.getElementById('epgAutoEnabled').checked }, radiodns: { enabled: document.getElementById('radiodnsEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 }, hdMap: { enabled: document.getElementById('hdMapEnabled').checked, saveRaw: document.getElementById('hdMapRaw').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked, softMute: document.getElementById('dabSoftMute').checked, comfortNoise: document.getElementById('dabComfortNoise').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked, a2dThreshold: parseInt(document.getElementById('hdA2d').value) || 50 }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 }, agcThreshold: parseInt(document.getElementById('fmAgcThr').value) || 0, blendOffset: parseInt(document.getElementById('fmBlend').value) || 0, highcutOffset: parseInt(document.getElementById('fmHighcut').value) || 0 },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, skin: (document.getElementById('uiSkin')?.value || 'modern'), lang: document.getElementById('uiLang').value },
+    motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, epgRaw: { enabled: document.getElementById('epgRawEnabled').checked }, serialLog: { enabled: document.getElementById('serialLogEnabled').checked }, epgAuto: { enabled: document.getElementById('epgAutoEnabled').checked }, radiodns: { enabled: document.getElementById('radiodnsEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 }, hdMap: { enabled: document.getElementById('hdMapEnabled').checked, saveRaw: document.getElementById('hdMapRaw').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked, softMute: document.getElementById('dabSoftMute').checked, comfortNoise: document.getElementById('dabComfortNoise').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked, a2dThreshold: parseInt(document.getElementById('hdA2d').value) || 50 }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 }, agcThreshold: parseInt(document.getElementById('fmAgcThr').value) || 0, blendOffset: parseInt(document.getElementById('fmBlend').value) || 0, highcutOffset: parseInt(document.getElementById('fmHighcut').value) || 0 },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, skin: (document.getElementById('uiSkin')?.value || 'modern'), lang: document.getElementById('uiLang').value },
 	location:  { lat: parseFloat(document.getElementById('locLat').value) || 0, lon: parseFloat(document.getElementById('locLon').value) || 0 },
     auth:      currentConfig.auth      || {},
     lastState: currentConfig.lastState || {},
@@ -1812,6 +1829,19 @@ function registerSetup(app) {
       const cfg = readConfig()
       cfg.epgRaw = { enabled: !!req.body.enabled }
       saveConfig(cfg)
+      res.json({ ok: true })
+    } catch(e) {
+      res.status(500).json({ error: e.message })
+    }
+  })
+
+  // serial.log: pornit / oprit imediat, fara restart
+  app.post('/setup/seriallog', requireAuth, express.json(), (req, res) => {
+    try {
+      const cfg = readConfig()
+      cfg.serialLog = { enabled: !!req.body.enabled }
+      saveConfig(cfg)
+      require('./serial').setSerialLog(!!req.body.enabled)
       res.json({ ok: true })
     } catch(e) {
       res.status(500).json({ error: e.message })

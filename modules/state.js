@@ -30,6 +30,9 @@ const state = {
   ensemble:     null,
   ensembleName: null,
   servicesList: [],
+  announcements: [],   // anunturi DAB active (FIG 0/19), din $ANNO=
+  freqInfo: [],        // frecventele multiplexului / legaturilor (FIG 0/21), din $FI=
+  freqInfoCache: null, // { list, t }: frecventele salvate la vizita anterioara pe mux (figcache.js)
   serviceInfo:  {},
   dynamicLabel: null,
   dlPlus:       null,
@@ -80,13 +83,8 @@ function getScanResultsCompact() {
 // ===== Persistenta rezultate scan (muxuri DAB) =====
 const fs = require('fs')
 const { info, warn } = require('./logger')
-const SCAN_RESULTS_FILE = './dab-bandscan.json'
-// Migrare de la numele vechi
-try {
-  if (!fs.existsSync(SCAN_RESULTS_FILE) && fs.existsSync('./scan-results.json')) {
-    fs.renameSync('./scan-results.json', SCAN_RESULTS_FILE)
-  }
-} catch (e) {}
+// data/dab-bandscan.json; mutat automat din radacina (si de la numele vechi scan-results.json)
+const SCAN_RESULTS_FILE = require('./datafile').dataFile('dab-bandscan.json', 'scan-results.json')
 
 function loadScanResults() {
   try {
@@ -96,7 +94,7 @@ function loadScanResults() {
       for (let i = 0; i < 38; i++) state.scanResults[i] = saved[i]
       const found = saved.filter(r => r && r.services && r.services.length > 0).length
       state.scanStatus = `Restored · ${found} found`
-      info(`Scan results restored from ${SCAN_RESULTS_FILE} (${found} muxes)`)
+      info(`Scan results restored from data/dab-bandscan.json (${found} muxes)`)
     }
   } catch (e) {
     warn(`Could not load scan results: ${e.message}`)

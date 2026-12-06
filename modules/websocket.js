@@ -183,7 +183,7 @@ function maybeStartAutoEpg() {
 }
 
 // ===== EPG GRAB HISTORY (cooldown 24h per mux) =====
-const EPG_GRAB_LOG = './epg-grab-log.json'
+const EPG_GRAB_LOG = require('./datafile').dataFile('epg-grab-log.json')   // data/ (mutat automat din radacina)
 const EPG_COOLDOWN_MS = 24 * 60 * 60 * 1000 // 24 ore
 
 function readEpgGrabLog() {
@@ -223,6 +223,7 @@ function performModeSwitch(mode) {
   mode = (mode === 'fm') ? 'fm' : 'dab'
   if (!port || !port.isOpen) { warn('performModeSwitch: port not open'); return false }
   if (state.mode === mode) return true // deja in modul cerut
+  try { require('./slidecache').flush() } catch (e) {}   // SLS-urile DAB -> pe disc inainte de comutare
 
   // Anuleaza orice restore programat dintr-o comutare anterioara
   cancelPendingModeRestore()
@@ -570,6 +571,8 @@ function initWebSocket(server) {
       ...state,
       slideshow:       state.slideshow || noSls.data,
       slideshowMime:   state.slideshow ? (state.slideshowMime || 'image/jpeg') : noSls.mime,
+      slideshowSource: state.slideshow ? 'sls' : (noSls.source || (noSls.isDefault ? 'default' : '')),
+      slideshowReceived: state.slideshow ? null : (noSls.received || null),
       hasSlideshow:    !!state.slideshow,
       fmBandscan:      state.fmBandscan || null,
       hdStations:      require('./hdservices').stationList(),
@@ -854,7 +857,7 @@ function initWebSocket(server) {
       }
 
       // Grab manual din pagina dezactivat: descarcarea SPI/EPG e automata (vezi maybeStartAutoEpg).
-      // Pentru o descarcare fortata: sterge epg-grab-log.json si restart.
+      // Pentru o descarcare fortata: sterge data/epg-grab-log.json si restart.
       // (codul de mai jos ramane nefolosit pana la curatenie)
       if (msg.type === 'startEpgGrab') {
         info(`startEpgGrab from (${ip}) ignored: manual grab disabled (auto download)`)
