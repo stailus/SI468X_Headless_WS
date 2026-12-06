@@ -114,7 +114,10 @@ function buildHdModalHtml() {
   if (pty) {
     const progs = Object.keys(pty).sort((a, b) => a - b)
       .map(n => `HD${n}${(typeof hdSigList !== 'undefined' && hdSigList[n]) ? ' ' + esc(hdSigList[n]) : ''}: ${esc(hdPtyName(+n))}`)
-    html += row('Program types', progs.join('<br>'))
+    // eticheta pe randul ei, programele dedesubt pe toata latimea (numele lungi nu mai rup randul)
+    html += `<div style="padding:7px 0;border-bottom:1px solid var(--border);">
+      <span class="mi-k" style="display:block;white-space:nowrap;">Program types</span>
+      <span class="mi-v" style="display:block;text-align:right;margin-top:4px;">${progs.join('<br>')}</span></div>`
   } else html += row('Program types', '-')
   html += row('Alert', (al && al.text)
     ? `${hv(al.text)}<br><span style="opacity:.6;font-size:11px;">${new Date(al.at).toLocaleString()}</span>`
