@@ -1639,6 +1639,9 @@ html .epg-program-desc { display: none; }
 html #epgNowLine { width: 2px; background: var(--accent3); }
 html #epgNowLine::before { font-family: var(--font-ui); font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
   color: #111; background: var(--accent3); padding: 1px 5px; border-radius: 0 4px 4px 0; left: 0; }
+html #epgNowTick { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: #111; background: var(--accent3);
+  top: 6px; padding: 1px 6px; }
+html .epg-time-labels { height: 30px; }
 
 /* tooltip */
 html #epgTooltip { background: var(--bg3); border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px;
@@ -1754,6 +1757,7 @@ html #serviceInfo .svc-info-row > .badge {
 .mux-data { gap: 6px; margin-top: 10px; }
 .mux-data:has(.mux-row:not([style*="none"])) { border-top: 1px solid var(--border); padding-top: 10px; }
 .mux-row { gap: 10px; }
+.mux-row > .status-chip { width: 46px; padding-left: 0; padding-right: 0; }
 .mux-info { font-size: 12px; color: var(--text-dim); }
 .signal-graph-header .lock-label { font-size: 11px; margin-right: 6px; }
 
@@ -1840,7 +1844,7 @@ html .layout > .signal-graph-wrap .signal-graph-header { align-items: center; }
 /* cardul Ensemble compact: incape in randul de sus fara sa-l mareasca */
 .ensemble-panel .mux-data { gap: 3px; margin-top: 6px; }
 .ensemble-panel .mux-data:has(.mux-row:not([style*="none"])) { padding-top: 6px; }
-.ensemble-panel .mux-row > .status-chip { padding: 0 7px; font-size: 10px; line-height: 17px; min-width: 30px; text-align: center; }
+.ensemble-panel .mux-row > .status-chip { padding: 0; font-size: 10px; line-height: 17px; width: 40px; text-align: center; }
 .ensemble-panel .mux-info { font-size: 11px; }
 .ensemble-panel .cap-mini { margin-top: 7px; }
 .ensemble-panel .cap-mini-foot { margin-top: 2px; }

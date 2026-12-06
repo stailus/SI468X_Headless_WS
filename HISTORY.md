@@ -1,5 +1,17 @@
 # Si468X Webserver — History
 
+## Unreleased
+
+### New
+- Journaline as a data service of its own on the ensemble (packet mode, user application 0x44A, e.g. hr journaline on 7B, next to hr EPG and hr TPEG in one sub-channel): a JML row in the Ensemble card, under SPI and WEB, with its name and the pages received; a click opens it. Journaline in a station's X-PAD (Dlf) keeps its chip by the station's. Ready on the webserver side: the Si468x firmware does not start such a service yet, so the row stays grey until it does (`$JML=` lines with the service's SId, as for X-PAD).
+
+### Changed
+- Ensemble card: the SPI / WEB / JML chips are one width, text centred (Modern 40 px, Classic 52 px).
+
+### Fixed
+- FM: the favourite star stands before the station name, so it stays in place (after the name it moved with every word of stations that scroll text through the PS).
+- EPG window: the "now" line is drawn where the programmes are (it was placed outside the scrolling grid, so it was never where one looked), with the browser's time in the hours row above it, moved every 30 s. The hours row itself had no height (empty); it now shows and follows the grid when it scrolls sideways, at the grid's full width.
+
 ## 2.2.0 — 04/12/2026
 
 ### New

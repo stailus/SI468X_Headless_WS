@@ -1459,6 +1459,7 @@ html #serviceInfo .svc-info-row > .badge {
 .mux-data { gap: 6px; margin-top: 10px; }
 .mux-data:has(.mux-row:not([style*="none"])) { border-top: 1px solid var(--border); padding-top: 10px; }
 .mux-row { gap: 10px; }
+.mux-row > .status-chip { width: 52px; padding-left: 0; padding-right: 0; text-indent: 1px; }  /* text-indent: the letter-spacing after the last letter */
 .mux-info { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
 .signal-graph-header .lock-label { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; margin-right: 6px; }
 

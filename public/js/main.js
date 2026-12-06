@@ -126,11 +126,22 @@ let jmlState = null, jmlData = null, jmlStack = [], jmlLoading = false
 
 function renderJmlChip() {
   const chip = document.getElementById('chipJml')
-  if (!chip) return
-  chip.style.display = (jmlState && jmlState.available) ? '' : 'none'
+  const mchip = document.getElementById('chipJmlMux'), minfo = document.getElementById('jmlMuxInfo')
+  const on = !!(jmlState && jmlState.available), mux = on && !!jmlState.mux
   const n = jmlState ? jmlState.count : 0
-  chip.classList.toggle('active', n > 0)
-  chip.title = 'Journaline: text news from the station\n' + (n ? `${n} pages received` : 'Waiting for pages…')
+  // Journaline in the station's X-PAD: the chip by the station's; a data service of the
+  // multiplex (packet mode): the JML row of the Ensemble card, by SPI and WEB
+  if (chip) {
+    chip.style.display = on && !mux ? '' : 'none'
+    chip.classList.toggle('active', n > 0)
+    chip.title = 'Journaline: text news from the station\n' + (n ? `${n} pages received` : 'Waiting for pages…')
+  }
+  if (mchip) {
+    mchip.classList.toggle('off', !mux)
+    mchip.classList.toggle('active', mux && n > 0)
+    mchip.title = mux ? `Journaline: ${jmlState.name || 'text news'}\n` + (n ? `${n} pages received` : 'Waiting for pages…') : 'Journaline'
+    if (minfo) minfo.textContent = mux ? `${jmlState.name || 'Journaline'} · ${n ? n + ' pages' : 'waiting…'}` : t('mux_not_on')
+  }
 }
 function resetJml() {
   jmlState = null; jmlData = null; jmlStack = []

@@ -14,9 +14,9 @@
   <meta name="theme-color" content="#00d2ff">
 
   <!-- structura paginii + skin (aspect). Skin-ul se poate schimba fara sa atinga structura -->
-  <link rel="stylesheet" href="/css/base.css?v=20261202-loudfix">
+  <link rel="stylesheet" href="/css/base.css?v=20261206-muxchips">
   <!-- skin-ul (css/skins/<id>.css) il scrie themes.js aici: alegerea locala sau implicitul serverului -->
-  <script src="/js/themes.js?v=20261203-desc"></script>
+  <script src="/js/themes.js?v=20261206-epgnow"></script>
   <noscript><link rel="stylesheet" href="/css/skins/modern.css"></noscript>
 </head>
 <body>
@@ -147,6 +147,10 @@
         <div class="mux-row" id="muxRowBws">
           <span class="status-chip" id="chipBws" style="cursor:pointer;" onclick="openBwsModal()" title="Broadcast Website">WEB</span>
           <span class="mux-info" id="bwsInfo">&mdash;</span>
+        </div>
+        <div class="mux-row" id="muxRowJml">
+          <span class="status-chip off" id="chipJmlMux" style="cursor:pointer;" onclick="if (jmlState && jmlState.mux) openJmlModal()" title="Journaline (a data service of the ensemble)">JML</span>
+          <span class="mux-info" id="jmlMuxInfo">&mdash;</span>
         </div>
       </div>
     </div>
@@ -318,8 +322,8 @@
             <div>
               <div class="now-playing-label" data-i18n="fm_radio">FM Radio</div>
               <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                <div class="station-name" id="fmStationTitle">-</div>
                 <span id="fmFavStar" class="svc-fav-star fm-fav-star" title="Add favorite" onclick="toggleFmFav()">&#9734;</span>
+                <div class="station-name" id="fmStationTitle">-</div>
               </div>
 				<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
 				  <div class="audio-type-badge">FM</div>
@@ -441,7 +445,7 @@
 <script src="js/player/aac.mse.player.js"></script>
 <script src="/js/i18n.js"></script>
 <script src="/js/constants.js?v=20261125-cu"></script>
-<script src="/js/epg.js?v=20261118-sec"></script>
+<script src="/js/epg.js?v=20261206-nowline2"></script>
 <script src="/js/audio.js?v=20261121-vol"></script>
 <script src="/js/hd.js?v=20261202-btn"></script>
 <script src="/js/rds-ui.js?v=20261202-hdpres2"></script>
@@ -452,7 +456,7 @@
 <script src="/js/signal.js?v=20261127-agc"></script>
 <script src="/js/capacity.js?v=20261203-codec3"></script>
 <script src="/js/epg-lock.js?v=1"></script>
-<script src="/js/main.js?v=20261201-ens"></script>
+<script src="/js/main.js?v=20261206-jmlmux"></script>
 <script src="/js/epgnow.js?v=20261201-top"></script>
 <script src="/js/mobile.js?v=20261202-fmtabs"></script>
 <script src="/js/record.js?v=20261202-pick"></script>

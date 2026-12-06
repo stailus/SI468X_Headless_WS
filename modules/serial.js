@@ -1840,14 +1840,25 @@ const jmlPending = new Map()   // sid -> Set(id) schimbate, trimise grupat (max 
 let jmlTimer = null
 function jmlCurrentSid() {
   const sid = state.serviceInfo && state.serviceInfo.SID
-  return sid ? journaline.normSid(sid) : null
+  const own = sid ? journaline.normSid(sid) : null
+  const list = state.servicesList || []
+  if (own) {                                   // Journaline in the station's X-PAD
+    const svc = list.find(s => s.sid && journaline.normSid(s.sid) === own)
+    if ((svc && Array.isArray(svc.ua) && svc.ua.includes('44A')) || journaline.count(own) > 0) return own
+  }
+  // Journaline as a data service of its own on the multiplex (packet mode, e.g. hr journaline):
+  // the JML row of the Ensemble card opens it
+  const pk = list.find(s => s.sid && Array.isArray(s.ua) && s.ua.includes('44A') && !AUDIO_MODES.includes(String(s.type)))
+  return pk ? journaline.normSid(pk.sid) : own
 }
 function jmlStatusMsg() {
   const sid = state.mode === 'dab' ? jmlCurrentSid() : null
   const svc = sid && (state.servicesList || []).find(s => s.sid && journaline.normSid(s.sid) === sid)
   const ua = !!(svc && Array.isArray(svc.ua) && svc.ua.includes('44A'))
   const count = sid ? journaline.count(sid) : 0
-  return { type: 'jmlStatus', sid, available: ua || count > 0, count }
+  // mux: Journaline as a data service of the multiplex (packet mode), not in the station's X-PAD
+  const mux = !!(svc && !AUDIO_MODES.includes(String(svc.type)))
+  return { type: 'jmlStatus', sid, available: ua || count > 0, count, mux, name: mux ? String(svc.name || '').trim() : undefined }
 }
 function jmlChanged(sid, ids) {
   if (!jmlPending.has(sid)) jmlPending.set(sid, new Set())

@@ -146,7 +146,7 @@ function resetSkin() {
 
 // versiunea CSS-ului de skin: se schimba la fiecare modificare in css/skins/*.css, ca browserele
 // (Safari pe telefon mai ales) sa nu foloseasca varianta veche din cache
-const SKIN_CSS_V = '20261203-desc'
+const SKIN_CSS_V = '20261206-epgnow'
 
 // Pagina principala (<html data-skin>): scrie <link id="skinCss"> in timpul parsarii, cu skin-ul
 // ales local sau implicitul serverului. Fiind scris in <head>, browserul asteapta CSS-ul inainte

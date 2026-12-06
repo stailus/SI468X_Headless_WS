@@ -1254,7 +1254,7 @@ body.dw-active { overflow:hidden; }
 .ensemble-meta { display: block; }
 .mux-data { display: flex; flex-direction: column; }
 .mux-row { display: flex; align-items: center; min-width: 0; }
-.mux-row > .status-chip { flex-shrink: 0; }
+.mux-row > .status-chip { flex-shrink: 0; box-sizing: border-box; text-align: center; }  /* SPI / WEB / JML: one width, text centred (width per skin) */
 .mux-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* DAB: antetul graficului = titlu, valoarea (dBuV) langa el, lock-ul in dreapta
    ("SIGNAL STRENGTH LOCKED" alaturate se citeau ca o singura eticheta) */

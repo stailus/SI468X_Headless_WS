@@ -122,16 +122,17 @@ const css = `
   flex-direction:column;
   position:relative;
 }
-#epgNowLine {
+#epgNowLine {                /* in the grid: scrolls with the programmes; under the station column */
   position:absolute;
   top:0;
   bottom:0;
   width:2px;
   background:rgba(255,80,80,.8);
-  z-index:10;
+  z-index:3;
   pointer-events:none;
 }
-#epgNowLine::before {
+#epgNowLine::before {        /* the label is in the hours row now (#epgNowTick): not over the programmes */
+  display:none;
   content:'NOW';
   position:absolute;
   top:0;
@@ -146,6 +147,7 @@ const css = `
 #epgTimeAxis {
   display:flex;
   flex-shrink:0;
+  overflow:hidden;
   border-bottom:1px solid rgba(255,255,255,.08);
   position:sticky;
   top:0;
@@ -156,9 +158,24 @@ const css = `
   flex-shrink:0;
 }
 .epg-time-labels {
-  flex:1;
-  position:relative;
+  flex:none;                 /* as wide as the grid (style.width): shrunk to the window, the hours past */
+  position:relative;         /* its width were cut off once scrolled (only the first ones showed)      */
   overflow:hidden;
+  height:26px;               /* the ticks are absolute: without a height the hours row had none */
+}
+#epgNowTick {                /* the time now, in the hours row, above the now line */
+  position:absolute;
+  top:3px;
+  z-index:2;
+  font-family:var(--font-display);
+  font-size:10px;
+  font-weight:700;
+  color:#111;
+  background:rgba(255,80,80,.9);
+  padding:2px 5px;
+  border-radius:0 4px 4px 0;
+  white-space:nowrap;
+  pointer-events:none;
 }
 .epg-hour-tick {
   position:absolute;
@@ -430,7 +447,8 @@ function render(data) {
     const timeAxis = document.getElementById('epgTimeAxis');
     const scroll   = document.getElementById('epgScrollArea');
     const grid     = document.getElementById('epgGrid');
-    const nowLine  = document.getElementById('epgNowLine');
+    // the now line lives in the grid, which is emptied before each drawing: kept here, put back
+    const nowLine  = epgNowEl || (epgNowEl = document.getElementById('epgNowLine')) || (epgNowEl = Object.assign(document.createElement('div'), { id: 'epgNowLine' }));
     const labels   = document.getElementById('epgTimeLabels');
 
     loading.style.display = 'none';
@@ -578,22 +596,53 @@ function render(data) {
         grid.appendChild(row);
     });
 
-    // ── Now line ──
-    const nowMs = epgData.serverTime ? new Date(epgData.serverTime).getTime() : Date.now();
+    // ── Now line: the browser's clock, in the grid (it scrolls with the programmes), moved every 30 s ──
+    grid.appendChild(nowLine);
+    epgNowPos = { startMs, endMs, toPx };
+    placeNowLine();
+    const nowMs = Date.now();
     if (nowMs >= startMs && nowMs <= endMs) {
-        nowLine.style.display = 'block';
-        nowLine.style.left = toPx(nowMs) + 'px';
-
-        // Scrolla la "now"
-        setTimeout(() => {
-            const scrollEl = document.getElementById('epgScrollArea');
-            const nowX = toPx(nowMs);
-            scrollEl.scrollLeft = Math.max(0, nowX - LABEL_WIDTH - 300);
-        }, 50);
-    } else {
-        nowLine.style.display = 'none';
+        setTimeout(() => { scroll.scrollLeft = Math.max(0, toPx(nowMs) - LABEL_WIDTH - 300); }, 50);   // to "now"
+    }
+    // the hours above follow the grid when it scrolls sideways
+    labels.style.transform = `translateX(${-scroll.scrollLeft}px)`;
+    if (!scroll._epgAxisSync) {
+        scroll._epgAxisSync = true;
+        scroll.addEventListener('scroll', () => {
+            const l = document.getElementById('epgTimeLabels');
+            if (l) l.style.transform = `translateX(${-scroll.scrollLeft}px)`;
+        });
     }
 }
+
+let epgNowPos = null, epgNowEl = null;
+function placeNowLine() {
+    const line = epgNowEl;
+    if (!line || !epgNowPos) return;
+    const now = Date.now();
+    if (now >= epgNowPos.startMs && now <= epgNowPos.endMs) {
+        line.style.display = 'block';
+        line.style.left = epgNowPos.toPx(now) + 'px';
+        line.title = 'Now: ' + new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } else {
+        line.style.display = 'none';
+    }
+    const labels = document.getElementById('epgTimeLabels');
+    if (!labels) return;
+    let tick = document.getElementById('epgNowTick');
+    if (!tick) { tick = document.createElement('div'); tick.id = 'epgNowTick'; }
+    if (tick.parentElement !== labels) labels.appendChild(tick);
+    tick.style.display = line.style.display;
+    tick.style.left = (epgNowPos.toPx(now) - LABEL_WIDTH) + 'px';
+    tick.textContent = new Date(now).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    // an hour label that the time now would cover is hidden (it would peek out from under it)
+    const x = epgNowPos.toPx(now) - LABEL_WIDTH;
+    labels.querySelectorAll('.epg-hour-tick').forEach(h => {
+        const hx = parseFloat(h.style.left);
+        h.style.visibility = line.style.display !== 'none' && hx > x - 46 && hx < x + 50 ? 'hidden' : '';
+    });
+}
+setInterval(() => { if (epgOpen) placeNowLine(); }, 30000);
 
 // ── Tooltip ───────────────────────────────────────────────────────────────────
 // numele / descrierile din EPG vin din semnal -> escapate (XSS)
@@ -639,7 +688,7 @@ async function loadEpg(date) {
     empty.style.display   = 'none';
     axis.style.display    = 'none';
     scroll.style.display  = 'none';
-    nowLine.style.display = 'none';
+    if (nowLine) nowLine.style.display = 'none';
     document.getElementById('epgGrid').innerHTML = '';
 
     try {
