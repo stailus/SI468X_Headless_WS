@@ -111,9 +111,10 @@ function buildHdModalHtml() {
   html += row('FCC ID',     hv(st && st.facilityId ? `${st.facilityId}${st.country ? ' (' + st.country + ')' : ''}` : ''))
   html += row('Slogan',     hv(st && st.slogan))
   html += row('Message',    hv(st && st.message))
-  if (pty) {
-    const progs = Object.keys(pty).sort((a, b) => a - b)
+  // only the programs with a genre (0 = undefined: vtuner sends it, the board does not)
+  const progs = Object.keys(pty || {}).filter(n => pty[n]).sort((a, b) => a - b)
       .map(n => `HD${n}${(typeof hdSigList !== 'undefined' && hdSigList[n]) ? ' ' + esc(hdSigList[n]) : ''}: ${esc(hdPtyName(+n))}`)
+  if (progs.length) {
     // eticheta pe randul ei, programele dedesubt pe toata latimea (numele lungi nu mai rup randul)
     html += `<div style="padding:7px 0;border-bottom:1px solid var(--border);">
       <span class="mi-k" style="display:block;white-space:nowrap;">Program types</span>
