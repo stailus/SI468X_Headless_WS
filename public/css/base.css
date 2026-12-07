@@ -325,7 +325,9 @@ input[disabled] {
 
 /* mute: the speaker red and struck through */
 .vol-icon .vol-cut { display: none; }
-.vol-icon.muted { color: #e53935; }
+/* the theme colour always, not only under the mouse (svg.: over the skins' grey) */
+svg.vol-icon { color: var(--accent); }
+svg.vol-icon.muted, svg.vol-icon.muted:hover { color: #e53935; }
 .vol-icon.muted .vol-cut { display: inline; }
 
 .vol-slider {
