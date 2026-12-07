@@ -218,5 +218,6 @@ function toggleMute() {
     liveAudioPlayer.Player.Volume = isMuted ? 0 : (parseInt(document.getElementById('pcVolValue').textContent) / 100)
   }
   audio.muted = isMuted
-  document.getElementById('pcVolIcon').style.color = isMuted ? '#e53935' : ''
+  // both speakers (DAB and FM player): red and struck through while muted
+  document.querySelectorAll('.vol-icon').forEach(el => el.classList.toggle('muted', isMuted))
 }

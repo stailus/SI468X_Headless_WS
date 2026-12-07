@@ -6,6 +6,7 @@
 - Journaline as a data service of its own on the ensemble (packet mode, user application 0x44A, e.g. hr journaline on 7B, next to hr EPG and hr TPEG in one sub-channel): a JML row in the Ensemble card, under SPI and WEB, with its name and the pages received; a click opens it. Journaline in a station's X-PAD (Dlf) keeps its chip by the station's. The service is started automatically on the ensemble (`EPGSTART=<index>`, the firmware sends its packets as `$JML=` lines with the service's SId, as for X-PAD); the firmware keeps one data service at a time, so the order is SPI, then BWS, then Journaline, which stays on while the ensemble is tuned and is paused while SPI / BWS download.
 
 ### Changed
+- Player: the speaker by the volume slider is larger; muted, it is red and struck through (the FM one stayed unchanged before).
 - Setup: the debug options have a card of their own, below Features. "Serial log" is always there (it no longer needs the DAB receiver on); "MOT slideshow debug" and "Save raw EPG" show with the DAB receiver on, "HD Radio diagnostic" with FM and HD Radio on.
 - More info → HD Radio: the program types list sits under its label, on the full width of the window (long program names no longer wrap).
 - Ensemble card: the SPI / WEB / JML chips are one width, text centred (Modern 40 px, Classic 52 px).

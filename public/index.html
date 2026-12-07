@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#00d2ff">
 
   <!-- structura paginii + skin (aspect). Skin-ul se poate schimba fara sa atinga structura -->
-  <link rel="stylesheet" href="/css/base.css?v=20261206-muxchips">
+  <link rel="stylesheet" href="/css/base.css?v=20261207-mute">
   <!-- skin-ul (css/skins/<id>.css) il scrie themes.js aici: alegerea locala sau implicitul serverului -->
   <script src="/js/themes.js?v=20261206-epgnow"></script>
   <noscript><link rel="stylesheet" href="/css/skins/modern.css"></noscript>
@@ -227,8 +227,9 @@
             </div>
           </div>
           <div class="vol-row">
-            <svg class="vol-icon" id="pcVolIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" onclick="toggleMute()" style="cursor:pointer;">
+            <svg class="vol-icon" id="pcVolIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" onclick="toggleMute()" style="cursor:pointer;">
               <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
+              <line class="vol-cut" x1="4" y1="3" x2="20" y2="21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
             </svg>
             <input type="range" class="vol-slider" id="pcVolSlider" min="0" max="100" value="50" oninput="updateVolume(this.value)">
             <span class="vol-value" id="pcVolValue">80</span>
@@ -335,8 +336,9 @@
             </div>
           </div>
           <div class="vol-row" style="margin-top:12px;">
-            <svg class="vol-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" onclick="toggleMute()" style="cursor:pointer;">
+            <svg class="vol-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" onclick="toggleMute()" style="cursor:pointer;">
               <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
+              <line class="vol-cut" x1="4" y1="3" x2="20" y2="21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
             </svg>
             <input type="range" class="vol-slider" id="fmVolSlider" min="0" max="100" value="50" oninput="updateVolume(this.value)">
             <span class="vol-value" id="fmVolValue">80</span>
@@ -446,7 +448,7 @@
 <script src="/js/i18n.js"></script>
 <script src="/js/constants.js?v=20261125-cu"></script>
 <script src="/js/epg.js?v=20261206-nowline2"></script>
-<script src="/js/audio.js?v=20261121-vol"></script>
+<script src="/js/audio.js?v=20261207-mute"></script>
 <script src="/js/hd.js?v=20261202-btn"></script>
 <script src="/js/rds-ui.js?v=20261207-hdprogs"></script>
 <script src="/js/hdmap-ui.js?v=20261120-mapdig2"></script>

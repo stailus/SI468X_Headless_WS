@@ -323,6 +323,11 @@ input[disabled] {
   flex-shrink: 0;
 }
 
+/* mute: the speaker red and struck through */
+.vol-icon .vol-cut { display: none; }
+.vol-icon.muted { color: #e53935; }
+.vol-icon.muted .vol-cut { display: inline; }
+
 .vol-slider {
   flex: 1;
   min-width: 0;          /* altfel ramane la latimea implicita (~129 px) si impinge REC / ▾ afara */
