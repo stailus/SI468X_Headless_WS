@@ -877,29 +877,6 @@ const setupHTML = `<!DOCTYPE html>
               <span>Comfort noise on weak signal</span>
             </div>
             <a class="btn" href="/setup/dabscan" style="display:flex; align-items:center; justify-content:center; box-sizing:border-box; margin-top:14px; text-decoration:none;" title="Opens the DAB continuous scan page: scans a range of channels again and again, shows a waterfall of signal levels and a list of every ensemble seen (first/last time, how often, max signal and CNR), with CSV export. Can alternate antennas A/B on each sweep. Audio stops while it runs. Useful for finding weak or intermittent multiplexes and comparing antennas.">Band scan &rarr;</a>
-            <!-- optiuni de depanare, separate de cele obisnuite -->
-            <div class="feature-sep">Debug</div>
-            <div class="toggle-wrap">
-              <label class="toggle">
-                <input type="checkbox" id="motDebugEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-              <span>MOT slideshow debug</span>
-            </div>
-            <div class="toggle-wrap" style="margin-top:12px;">
-              <label class="toggle">
-                <input type="checkbox" id="epgRawEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-              <span>Save raw EPG (data/epg/raw)</span>
-            </div>
-            <div class="toggle-wrap" style="margin-top:12px;" title="Every line from the receiver is written to serial.log as it arrives (for debugging). Off: nothing is written. Above 20 MB the file is moved to serial.log.old.">
-              <label class="toggle">
-                <input type="checkbox" id="serialLogEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-              <span>Serial log (serial.log)</span>
-            </div>
           </div>
         </div>
         <!-- dreapta: FM (+ HD Radio pe acelasi rand); setarile apar doar cu FM activ -->
@@ -973,21 +950,55 @@ const setupHTML = `<!DOCTYPE html>
                   <span title="data/hd-maps/raw">Save raw map files</span>
                 </div>
               </div>
-              <div class="toggle-wrap">
-              <label class="toggle">
-                <input type="checkbox" id="hdDiagEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-              <span>HD Radio diagnostic (LOT/PSD in serial.log)</span>
-            </div>
-              <select id="hdDiagMode" style="max-width:100%;">
-                <option value="1">1 – complet</option>
-                <option value="2">2 – usor (doar $LOT)</option>
-                <option value="3">3 – complet, fara liste servicii</option>
-                <option value="4">4 – tacut, doar liste servicii</option>
-              </select>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- depanare: jurnalul serial mereu; restul dupa ce e pornit (DAB / HD Radio) -->
+    <div class="card card-full">
+      <div class="card-title">Debug</div>
+      <div class="features-grid">
+        <div class="feature-stack">
+          <div class="toggle-wrap" title="Every line from the receiver is written to serial.log as it arrives (for debugging). Off: nothing is written. Above 20 MB the file is moved to serial.log.old.">
+            <label class="toggle">
+              <input type="checkbox" id="serialLogEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>Serial log (serial.log)</span>
+          </div>
+        </div>
+        <div class="feature-stack" id="dbgDabWrap">
+          <div class="toggle-wrap">
+            <label class="toggle">
+              <input type="checkbox" id="motDebugEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>MOT slideshow debug</span>
+          </div>
+          <div class="toggle-wrap" style="margin-top:12px;">
+            <label class="toggle">
+              <input type="checkbox" id="epgRawEnabled">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>Save raw EPG (data/epg/raw)</span>
+          </div>
+        </div>
+        <div class="feature-stack" id="dbgHdWrap" style="display:none;">
+          <div class="toggle-wrap">
+          <label class="toggle">
+            <input type="checkbox" id="hdDiagEnabled">
+            <span class="toggle-slider"></span>
+          </label>
+          <span>HD Radio diagnostic (LOT/PSD in serial.log)</span>
+        </div>
+          <select id="hdDiagMode" style="max-width:100%; margin-top:12px;">
+            <option value="1">1 – complet</option>
+            <option value="2">2 – usor (doar $LOT)</option>
+            <option value="3">3 – complet, fara liste servicii</option>
+            <option value="4">4 – tacut, doar liste servicii</option>
+          </select>
         </div>
       </div>
     </div>
@@ -1210,11 +1221,18 @@ async function loadCurrentConfig() {
   const fmSubWrap = document.getElementById('fmSubWrap')
   const dabSubWrap = document.getElementById('dabSubWrap')
   const hdSubWrap = document.getElementById('hdSubWrap')
+  // cardul Debug: optiunile DAB / HD Radio apar doar cand receptorul respectiv e pornit
+  window.syncDebugCard = () => {
+    const dd = document.getElementById('dbgDabWrap'), dh = document.getElementById('dbgHdWrap')
+    if (dd && dabSubWrap) dd.style.display = dabSubWrap.style.display === 'none' ? 'none' : ''
+    if (dh) dh.style.display = hdSubWrap.style.display === 'none' ? 'none' : ''
+  }
   const syncFmCol = () => {
     fmSubWrap.style.display = fmEl.checked ? '' : 'none'
     if (dabSubWrap) dabSubWrap.style.display = (dabEl && dabEl.checked) ? '' : 'none'
     hdWrap.style.display = (fmEl.checked && hdCapable) ? '' : 'none'
     hdSubWrap.style.display = (fmEl.checked && hdCapable && hdEl.checked) ? 'flex' : 'none'
+    syncDebugCard()
   }
   syncFmCol()
 
