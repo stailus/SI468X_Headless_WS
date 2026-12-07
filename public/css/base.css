@@ -1295,3 +1295,12 @@ body.dw-active { overflow:hidden; }
 /* loudness: cifrele au latime fixa, ca bara si textele sa nu se mute cand se schimba valorile (-9.1 / -23.7) */
 .loud-row { font-variant-numeric: tabular-nums; }
 .loud-row b { display: inline-block; min-width: 3.1em; text-align: right; }
+
+/* HD Radio logo / cover (square) in the 4:3 box: a blurred copy of it fills the bands at its sides */
+.hd-art-box { position: relative; }
+.hd-art-box.hd-live::before {
+  content: ''; position: absolute; inset: -14px;
+  background: var(--hd-art) center / cover no-repeat;
+  filter: blur(12px);
+}
+.hd-art-box.hd-live #hdArtImg { position: relative; border-radius: 0 !important; }

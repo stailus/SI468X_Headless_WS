@@ -285,3 +285,20 @@ function setHdPty(data) {
   if (hdLastStatus) updateHDStatus(hdLastStatus)   // tooltip pe butoane
   if (typeof refreshRdsModal === 'function') refreshRdsModal()
 }
+
+// HD Radio logo / cover (square, 200x200) in the 4:3 box: the bands left and right take a blurred
+// copy of the image instead of the box's dark background. FM logos and the drawn placeholder stay
+// as they were (only images marked liveArt, set by the hdArt / hdLogo messages).
+(function () {
+  const img = document.getElementById('hdArtImg')
+  const box = img && img.closest('.hd-art-box')
+  if (!img || !box || typeof MutationObserver === 'undefined') return
+  const sync = () => {
+    const on = img.dataset.liveArt === 'true' && img.style.display !== 'none' && !!img.getAttribute('src')
+    box.classList.toggle('hd-live', on)
+    if (on) box.style.setProperty('--hd-art', `url("${img.getAttribute('src')}")`)
+    else box.style.removeProperty('--hd-art')
+  }
+  new MutationObserver(sync).observe(img, { attributes: true, attributeFilter: ['src', 'style', 'data-live-art'] })
+  sync()
+})()

@@ -6,6 +6,7 @@
 - Journaline as a data service of its own on the ensemble (packet mode, user application 0x44A, e.g. hr journaline on 7B, next to hr EPG and hr TPEG in one sub-channel): a JML row in the Ensemble card, under SPI and WEB, with its name and the pages received; a click opens it. Journaline in a station's X-PAD (Dlf) keeps its chip by the station's. The service is started automatically on the ensemble (`EPGSTART=<index>`, the firmware sends its packets as `$JML=` lines with the service's SId, as for X-PAD); the firmware keeps one data service at a time, so the order is SPI, then BWS, then Journaline, which stays on while the ensemble is tuned and is paused while SPI / BWS download.
 
 ### Changed
+- HD Radio: a logo or cover (square) no longer has dark bands at its sides in the 4:3 box: a blurred copy of the image fills them. FM logos are as before.
 - More info, HD Radio: "Program types" lists only the programs that have a genre, "-" when none has (with nrsc5 a station sending no genre showed "HD1 name:" rows with nothing after; the Si468x board showed "-").
 - Player: the speaker by the volume slider is larger and in the theme colour; muted, it is red and struck through (the FM one stayed unchanged before).
 - Setup: the debug options have a card of their own, below Features. "Serial log" is always there (it no longer needs the DAB receiver on); "MOT slideshow debug" and "Save raw EPG" show with the DAB receiver on, "HD Radio diagnostic" with FM and HD Radio on.
