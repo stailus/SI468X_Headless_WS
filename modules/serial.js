@@ -754,7 +754,9 @@ function initSerial() {
 
     if (line.startsWith('$T=')) {
       const obj = {}
-      line.slice(3).split(';').forEach(p => {
+      // fields are split at ';' only before a field name: the text itself may hold ';'
+      // ("DUELO; LOS INVASORES DE NUEVO LEON" was cut to "DUELO")
+      line.slice(3).split(/;(?=(?:TITLE|ARTIST|XHDR)=)/).forEach(p => {
         const idx = p.indexOf('=')
         if (idx === -1) return
         obj[p.slice(0, idx).trim()] = p.slice(idx + 1).trim()

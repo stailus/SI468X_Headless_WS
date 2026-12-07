@@ -13,6 +13,7 @@
 - Ensemble card: the SPI / WEB / JML chips are one width, text centred (Modern 40 px, Classic 52 px).
 
 ### Fixed
+- HD Radio: a title or artist holding ";" was cut there ("DUELO; LOS INVASORES DE NUEVO LEON" showed as "DUELO"): the `$T=` line is split only before its field names.
 - SPI / BWS download: the three carousel periods after which an incomplete download stops are counted from the carousel directory, not from the start, and it goes on while new objects or segments still come (a whole period without anything new ends it). With receivers that lose packets the directory came late and the download stopped at 98-99/100.
 - FM: the favourite star stands before the station name, so it stays in place (after the name it moved with every word of stations that scroll text through the PS).
 - install-service.sh: the service gets the newest Node.js the user has (and refuses one older than 18, which express 5 needs). It took the first one found: on Raspbian Buster the old Node 10 from apt in /usr/bin instead of the newer one the user's shell runs, and the service failed at start (`SyntaxError: Unexpected token .`).
