@@ -666,10 +666,12 @@ function initWebSocket(server) {
       ws.send(JSON.stringify({ type: 'epgProgress', active: true, done: p.done, total: p.total, kinds: p.kinds }))
     }
 
-    ws.on('message', raw => {
+    const onMessage = raw => {
       touchClient(clientId)
       let msg
       try { msg = JSON.parse(raw) } catch(e) { return }
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
+      if (!port) return   // fara port serial nu exista nimic de comandat
 
       // ===== BLOCAJ EPG GRAB =====
       // In timpul EPG grab: DOAR setService (pe muxul curent), stopEpgGrab si setLeds sunt permise
@@ -925,7 +927,9 @@ function initWebSocket(server) {
           } catch(e) {}
         }
       }
-    })
+    }
+    // o exceptie intr-o comanda nu are voie sa opreasca serverul (orice vizitator poate trimite orice)
+    ws.on('message', raw => { try { onMessage(raw) } catch (e) { warn(`WS message error (${ip}): ${e.message}`) } })
 
     ws.on('close', () => {
       connectionCount--
