@@ -62,6 +62,17 @@ function setFmBandscanBusy(busy) {
   if (st && busy) st.textContent = t('scanning_band')
 }
 
+// Varful scalei automate, tinut pe loc cat timp maximul se misca putin. Punctul frecventei
+// curente se actualizeaza live ($S); cand el e maximul din banda, fara asta tot graficul
+// s-ar rescala odata cu fiecare dB al lui.
+let _fmTopSrc = null, _fmTop = 0
+function fmSpecTop(d, max) {
+  if (d !== _fmTopSrc) { _fmTopSrc = d; _fmTop = max }   // scan nou
+  else if (max > _fmTop) _fmTop = max
+  else if (max < _fmTop - 3) _fmTop = max
+  return _fmTop
+}
+
 function drawFmSpectrum() {
   const d = fmBandscanData
   const canvas = document.getElementById('fmSpectrum')
@@ -106,7 +117,7 @@ function drawFmSpectrum() {
     topPad = 12   // varful cel mai inalt nu intra peste marcajele HD
     const sorted = d.rssi.slice().sort((a, b) => a - b)
     lo = Math.max(0, (sorted[Math.floor(n * 0.3)] || 0) - 3)   // podeaua de zgomot ~ percentila 30, putin sub
-    hi = Math.max(sorted[n - 1] || 0, lo + 15)                  // minim 15 dB de plaja
+    hi = Math.max(fmSpecTop(d, sorted[n - 1] || 0), lo + 15)    // minim 15 dB de plaja
   }
   const padB = 12 // loc pentru etichete frecventa
   const plotH = cssH - padB
@@ -195,7 +206,7 @@ function drawFmSpectrumBars(ctx, d, cssW, cssH, css, accent, muted) {
   if (auto) {
     const sorted = d.rssi.slice().sort((a, b) => a - b)
     lo = sorted[Math.floor(n * 0.5)] || 0                 // podeaua de zgomot ~ mediana (banda aglomerata)
-    hi = Math.max(sorted[n - 1] || 0, lo + 15)            // minim 15 dB de plaja
+    hi = Math.max(fmSpecTop(d, sorted[n - 1] || 0), lo + 15)   // minim 15 dB de plaja
   }
   const topPad = 30            // sus: randul HD + randul cu frecventele varfurilor
   const padB = 13              // jos: gradatii
