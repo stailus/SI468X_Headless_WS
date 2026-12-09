@@ -30,6 +30,7 @@ The server runs on **Linux** (PC, Raspberry Pi and other ARM boards), **Windows*
 - [Security notes](#security-notes)
 - [Troubleshooting](#troubleshooting)
 - [History](#history)
+- [License and credits](#license-and-credits)
 
 ---
 
@@ -296,3 +297,22 @@ For a problem report, switch on **Setup → Debug → Serial log**, reproduce th
 ## History
 
 All changes are listed in [HISTORY.md](HISTORY.md).
+
+---
+
+## License and credits
+
+Copyright © 2026 Mihai Popa.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License, version 3** (see [LICENSE](LICENSE)). It comes without any warranty.
+
+The webserver is written for the Si468x-Headless receiver and uses the work of others:
+
+| Part | From | License |
+|---|---|---|
+| RDS decoder (`modules/rds-native.js`) | ported from [RDSExpert](https://github.com/LucasGallone/RDSExpert) by Lucas Gallone | GPL-3.0 |
+| MP3 player (`public/js/player/3las.*.js`) | [3LAS](https://github.com/JoJoBond/3LAS) by JoJoBond | GPL-2.0 |
+| EPG / SPI parser (`modules/epg-parser.js`) | based on parts of [AbracaDABra](https://github.com/KejPi/AbracaDABra) by Petr Kopecký | MIT |
+| Fonts | Titillium Web (Accademia di Belle Arti di Urbino), Roboto Mono (The Roboto Mono Project Authors) | SIL OFL 1.1, Apache 2.0 |
+
+Thanks to the contributors and testers who helped with dual MP3 / AAC encoding and with audio capture on macOS.
