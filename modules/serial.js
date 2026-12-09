@@ -606,13 +606,6 @@ function initSerial() {
       broadcast({ type: 'chipFw', data: state.chipFw })
     }
 
-    // Calibrare acord intrare DAB (comanda ANTCAL) -> modules/antcal.js
-    if (line.startsWith('$CAL=')) {
-      try { require('./antcal').handleCalLine(line) } catch(e) {}
-    } else if (line.startsWith('$DBG ')) {
-      try { require('./antcal').handleDbgLine(line) } catch(e) {}
-    }
-
     if (line.startsWith('*VER=')) {
       state.fwBuild = line.slice(5).trim()
       info(`Firmware build: ${state.fwBuild}`)

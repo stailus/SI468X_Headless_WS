@@ -1,6 +1,6 @@
 # Si468X Webserver — History
 
-## Unreleased
+## 2.3.0 — 09/12/2026
 
 ### Security
 - A malformed message on the data WebSocket (`null`) stopped the server; so did a command (LEDs, antenna, scan, de-emphasis, enable) sent while no serial port is configured. Any visitor could send one. Messages are checked now and an error in a command is logged, not fatal.
@@ -8,7 +8,11 @@
 - FM logos (SVG, downloaded): served with a policy that runs no script if the file is opened directly.
 - /stream: the ICY name is the server name from Setup (a fixed name was sent).
 
+### Removed
+- Antenna calibration page (`/setup/antcal`) and its raw command route: a board development tool, not needed for normal use.
+
 ### New
+- README rewritten, with screenshots.
 - Journaline as a data service of its own on the ensemble (packet mode, user application 0x44A, e.g. hr journaline on 7B, next to hr EPG and hr TPEG in one sub-channel): a JML row in the Ensemble card, under SPI and WEB, with its name and the pages received; a click opens it. Journaline in a station's X-PAD (Dlf) keeps its chip by the station's. The service is started automatically on the ensemble (`EPGSTART=<index>`, the firmware sends its packets as `$JML=` lines with the service's SId, as for X-PAD); the firmware keeps one data service at a time, so the order is SPI, then BWS, then Journaline, which stays on while the ensemble is tuned and is paused while SPI / BWS download.
 
 ### Changed

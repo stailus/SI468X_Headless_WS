@@ -1,7 +1,7 @@
 {
   "name": "SI468X-Webserver",
-  "version": "2.2.0",
-  "buildDate": "04/12/2026",
+  "version": "2.3.0",
+  "buildDate": "09/12/2026",
   "main": "server.js",
   "scripts": {
     "dev": "node ."
