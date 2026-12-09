@@ -1,15 +1,6 @@
 # Si468X Webserver — History
 
-## 2.3.0 — 09/12/2026
-
-### Security
-- A malformed message on the data WebSocket (`null`) stopped the server; so did a command (LEDs, antenna, scan, de-emphasis, enable) sent while no serial port is configured. Any visitor could send one. Messages are checked now and an error in a command is logged, not fatal.
-- RadioDNS: redirects are followed one by one and each address is checked, so a redirect cannot lead the server to a private address.
-- FM logos (SVG, downloaded): served with a policy that runs no script if the file is opened directly.
-- /stream: the ICY name is the server name from Setup (a fixed name was sent).
-
-### Removed
-- Antenna calibration page (`/setup/antcal`) and its raw command route: a board development tool, not needed for normal use.
+## Unreleased
 
 ### Fixed
 - FM band scan graph: with the automatic scale, the whole graph moved up and down when the station tuned was the strongest in the band (its point follows the live signal and set the top of the scale). The top is now held unless the maximum rises or drops by more than 3 dB.
