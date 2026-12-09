@@ -7,6 +7,13 @@ const { encoders, getEncodingInfo, resolveRequestedCodec } = require('./audio')
 // /stream?codec=mp3  -> flux MP3, daca e encodat (dual on sau implicit)
 // /stream?codec=aac  -> flux AAC, la fel; cererile indisponibile cad pe implicit
 
+// numele din Setup (server.name), doar ASCII tiparibil (antet HTTP)
+function icyName() {
+  let n = ''
+  try { n = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../config.json'), 'utf8')).server?.name || '' } catch (e) {}
+  return String(n).replace(/[^\x20-\x7E]/g, '').trim().slice(0, 60) || 'Si468X Webserver'
+}
+
 module.exports = function registerStream(app) {
   app.get('/stream', (req, res) => {
     let codec = null
@@ -23,7 +30,7 @@ module.exports = function registerStream(app) {
       'X-Content-Duration': '0',
       'icy-br': String(parseInt(encoding.bitrate) || 128),
       'icy-metaint': '0',
-      'icy-name': 'DAB+ PMC Timisoara',
+      'icy-name': icyName(),
       'Access-Control-Allow-Origin': '*',
     });
 

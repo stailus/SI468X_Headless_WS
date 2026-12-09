@@ -2119,8 +2119,6 @@ function registerSetup(app) {
     res.json({ ok: true })
   })
 
-  // Calibrare acord intrare DAB: /setup/antcal
-  require('./antcal').registerAntcal(app, requireAuth, express)
   // Scanare continua DAB: /setup/dabscan
   require('./dabwatch').registerDabWatch(app, requireAuth, express)
 

@@ -243,6 +243,7 @@ function registerFmLogo(app) {
       const file = await pending.get(key)
       if (!file) { negCache.set(key, Date.now()); return res.status(404).end() }
       res.setHeader('Cache-Control', 'public, max-age=86400')
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
       res.type(file.endsWith('.svg') ? 'image/svg+xml' : 'image/png')
       res.sendFile(path.resolve(file))
     } catch (e) {

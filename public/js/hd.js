@@ -163,7 +163,15 @@ function renderHdInfoGrid() {
   set('hdGridCdnr',  st.cdnr ? st.cdnr + ' dB-Hz' : '-')
   // mod de serviciu (MP1/MP3...) + canalul programului ascultat (AN649 CODEC_MODE)
   const ch = { 0: 'P1', 10: 'SPS', 13: 'P3', 1: 'All-digital', 3: 'All-digital' }[st.codec]
-  set('hdGridMode', [st.psMode ? 'MP' + st.psMode : '', ch || ''].filter(Boolean).join(' · ') || '-')
+  // Primary service mode, by its code (the Si468x PS_MODE, nrsc5 psmi), as in NRSC-5-E, HD Radio Air
+  // Interface Layer 1 FM (SY_IDD_1011s rev. H): Table 6-2 the codes, Table 4-1 the waveform each
+  // mode is used with. MP5, MP6 and MP6OV serve both the extended hybrid and the all digital
+  // waveform; the other codes are reserved. Said in words: "MP3" alone reads as the audio format.
+  const EH = 'extended hybrid', EHD = 'extended hybrid / all digital'
+  const PSM = { 1: ['MP1', 'hybrid'], 2: ['MP2', EH], 3: ['MP3', EH], 11: ['MP11', EH], 5: ['MP5', EHD], 6: ['MP6', EHD],
+                14: ['MP6OV', EHD], 20: ['MP1X', EH], 25: ['MP1XOV', EH] }[st.psMode]
+  const mode = PSM ? PSM[0] + ' (' + PSM[1] + ')' : st.psMode ? 'MP' + st.psMode : ''
+  set('hdGridMode', [mode, ch || ''].filter(Boolean).join(' · ') || '-')
   hdGridErrUpdate()
   // DAAI (FW nou): 0..15.75 (brut 0..63) -> procent, afisat ca bara in degrade
   const bar = document.getElementById('hdAudioBar')

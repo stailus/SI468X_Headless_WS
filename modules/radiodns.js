@@ -57,9 +57,17 @@ async function publicUrl(u) {
   } catch (e) { return false }
 }
 async function httpGet(u, maxBytes) {
-  if (!(await publicUrl(u))) return { status: 0 }
   try {
-    const r = await fetch(u, { signal: AbortSignal.timeout(15000), redirect: 'follow', headers: { 'User-Agent': 'Si468x-Webserver RadioDNS' } })
+    let r = null
+    for (let hop = 0; hop < 4; hop++) {
+      if (!(await publicUrl(u))) return { status: 0 }
+      r = await fetch(u, { signal: AbortSignal.timeout(15000), redirect: 'manual', headers: { 'User-Agent': 'Si468x-Webserver RadioDNS' } })
+      const loc = r.status >= 300 && r.status < 400 && r.headers.get('location')
+      if (!loc) break
+      u = new URL(loc, u).href
+      r = null
+    }
+    if (!r) return { status: 0 }
     if (!r.ok) return { status: r.status }
     const buf = Buffer.from(await r.arrayBuffer())
     if (buf.length > maxBytes) return { status: 413 }
