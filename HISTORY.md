@@ -5,6 +5,9 @@
 ### Fixed
 - FM band scan graph: with the automatic scale, the whole graph moved up and down when the station tuned was the strongest in the band (its point follows the live signal and set the top of the scale). The top is now held unless the maximum rises or drops by more than 3 dB.
 
+### Changed
+- Setup → Debug: with the serial log off, the other debug options (MOT slideshow debug, raw EPG, HD Radio diagnostic) are shown dimmed and cannot be changed. With DAB off, the DAB debug options keep their place, dimmed, so the HD Radio ones no longer move.
+
 ## 2.3.0 — 09/12/2026
 
 ### Security

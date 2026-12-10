@@ -1221,11 +1221,26 @@ async function loadCurrentConfig() {
   const fmSubWrap = document.getElementById('fmSubWrap')
   const dabSubWrap = document.getElementById('dabSubWrap')
   const hdSubWrap = document.getElementById('hdSubWrap')
-  // cardul Debug: optiunile DAB / HD Radio apar doar cand receptorul respectiv e pornit
+  // cardul Debug: estompat si inactiv fara serial.log (toate optiunile) sau cu DAB oprit (coloana DAB)
+  window.syncDebugDim = () => {
+    const sl = document.getElementById('serialLogEnabled')
+    const logOn = !!(sl && sl.checked)
+    for (const id of ['dbgDabWrap', 'dbgHdWrap']) {
+      const w = document.getElementById(id)
+      if (!w) continue
+      const on = logOn && w.dataset.off !== '1'
+      w.style.opacity = on ? '' : '0.4'
+      w.style.pointerEvents = on ? '' : 'none'
+      w.querySelectorAll('input, select').forEach(e => { e.disabled = !on })
+    }
+  }
+  // optiunile HD Radio apar doar cand HD e pornit; cele DAB isi pastreaza locul si cu DAB oprit
+  // (altfel coloana HD s-ar muta in locul lor), dar devin inactive
   window.syncDebugCard = () => {
     const dd = document.getElementById('dbgDabWrap'), dh = document.getElementById('dbgHdWrap')
-    if (dd && dabSubWrap) dd.style.display = dabSubWrap.style.display === 'none' ? 'none' : ''
+    if (dd && dabSubWrap) dd.dataset.off = dabSubWrap.style.display === 'none' ? '1' : ''
     if (dh) dh.style.display = hdSubWrap.style.display === 'none' ? 'none' : ''
+    window.syncDebugDim()
   }
   const syncFmCol = () => {
     fmSubWrap.style.display = fmEl.checked ? '' : 'none'
@@ -1312,7 +1327,10 @@ async function loadCurrentConfig() {
 
   const serialLogEl = document.getElementById('serialLogEnabled')
   serialLogEl.checked = currentConfig.serialLog?.enabled === true
+  // fara serial.log, celelalte optiuni de depanare raman vizibile, dar estompate si inactive
+  window.syncDebugDim()
   serialLogEl.addEventListener('change', async function() {
+    window.syncDebugDim()
     await fetch('/setup/seriallog', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
