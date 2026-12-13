@@ -182,6 +182,12 @@ const setupHTML = `<!DOCTYPE html>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/js/themes.js"></script>
   <script src="/js/i18n.js"></script>
+  <script>
+    // the colour theme of the server (Setup -> UI Theme) when this browser has not chosen one of its own,
+    // as on the main page; themes.js above has already applied the browser's own, if any
+    (function () { var t = null; try { t = localStorage.getItem('ui_theme') } catch (e) {}
+      if (!(t && THEMES[t])) applyThemeVarsOnly('__UI_THEME__') })()
+  </script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;800&display=swap');
 
@@ -2235,7 +2241,8 @@ function registerSetup(app) {
 
   // Setup page - protejat
   app.get('/setup', requireAuth, (req, res) => {
-    res.send(require('./plugins').injectSetup(setupHTML.split('__SRV_NAME__').join(srvNameHtml())))
+    const uiTheme = String(readConfig().ui?.theme || 'cyan').replace(/[^a-z0-9_-]/gi, '') || 'cyan'
+    res.send(require('./plugins').injectSetup(setupHTML.replace('__UI_THEME__', uiTheme).split('__SRV_NAME__').join(srvNameHtml())))
   })
 
   // Get current config

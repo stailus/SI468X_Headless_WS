@@ -8,6 +8,7 @@
 - Plugins: a folder in `plugins/` adds to the webserver without changing it (a button with a panel in the page, a device the server drives). Setup has a Plugins card with on / off and the settings each plugin declares in its `plugin.json`. A plugin gets what is tuned, can send the commands a page sends, can read the decoded sound and keeps its files in `data/plugins/`; it installs nothing. For plugin authors: `plugins/README.md`.
 
 ### Fixed
+- Setup page: it used the default colour (cyan) unless the browser had chosen a colour theme of its own; now it takes the server's theme (Setup → UI Theme), as the main page does.
 - FM band scan graph: with the automatic scale, the whole graph moved up and down when the station tuned was the strongest in the band (its point follows the live signal and set the top of the scale). The top is now held unless the maximum rises or drops by more than 3 dB.
 
 ### Changed
