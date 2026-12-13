@@ -7,10 +7,17 @@ module.exports = api => {
   let cfg = api.settings()                       // from Setup -> Plugins (plugin.json "settings")
   api.onSettings(s => { cfg = s })               // saved there again: apply at once, no restart
 
-  // every message the webserver sends to the pages passes here; count the changes of station
-  let changes = 0
+  // every message the webserver sends to the pages passes here; count the changes of station.
+  // The same station is announced more than once (when the command leaves and again when the
+  // receiver confirms it), so count only when what is tuned really differs from the last one.
+  let changes = 0, last = null
   const since = Date.now()
-  api.tuner.on(msg => { if (msg.type === 'fmFreq' || msg.type === 'activeService') changes++ })
+  api.tuner.on(msg => {
+    const now = msg.type === 'fmFreq' ? 'fm:' + parseInt(msg.data) : msg.type === 'activeService' ? 'dab:' + msg.ch + ':' + msg.id : null
+    if (now === null || now === last) return
+    if (last !== null) changes++
+    last = now
+  })
 
   // a public route (no api.requireAdmin): the plugin is for everyone, and it only reads
   api.app.get('/plugins/demo/api/now', (req, res) => {

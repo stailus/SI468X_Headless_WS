@@ -1,6 +1,6 @@
 {
   "title": "Demo",
-  "version": "1.0",
+  "version": "1.1",
   "description": "An example plugin for everyone: shows what is tuned. Does nothing else; a starting point for writing a plugin.",
   "author": "mc_popa",
   "enabled": false,
