@@ -726,9 +726,17 @@ const setupHTML = `<!DOCTYPE html>
         width: 100%;
       }
     }
+    /* until the saved settings are in the page (like the main page's Connecting…) */
+    #setupBoot { position:fixed; inset:0; z-index:100000; background:var(--bg); display:flex; flex-direction:column;
+      align-items:center; justify-content:center; gap:14px; transition:opacity .35s ease; }
+    #setupBoot.hide { opacity:0; pointer-events:none; }
+    #setupBoot img { width:72px; height:72px; opacity:.9; }
+    #setupBoot div { font-size:13px; letter-spacing:.8px; color:var(--accent); animation:setupPulse 1.4s ease-in-out infinite; }
+    @keyframes setupPulse { 0%,100% { opacity:.35 } 50% { opacity:1 } }
   </style>
 </head>
 <body>
+<div id="setupBoot"><img src="/icon.svg" alt=""><div>Loading…</div></div>
 <div class="wrap">
   <header>
     <h1 id="setupH1">__SRV_NAME__ <span>Setup</span></h1>
@@ -1068,7 +1076,11 @@ const setupHTML = `<!DOCTYPE html>
 let currentConfig = {}
 
 async function init() {
-  await loadCurrentConfig()
+  setTimeout(() => document.getElementById('setupBoot')?.classList.add('hide'), 8000)   // never stuck
+  try { await loadCurrentConfig() } finally {
+    const b = document.getElementById('setupBoot')
+    if (b) { b.classList.add('hide'); setTimeout(() => b.remove(), 400) }
+  }
   await loadPorts()
   await loadAudio()
   await loadClients()
@@ -2208,6 +2220,15 @@ function registerSetup(app) {
       }
     } catch (e) {}
     res.json({ ok: true, applied })
+  })
+
+  // the main page's settings panel: logged in as admin? (log in there with POST /setup/login)
+  app.get('/setup/whoami', (req, res) => res.set('Cache-Control', 'no-store').json({ admin: isValidSession(req) }))
+  app.post('/setup/logout', (req, res) => {
+    const m = (req.headers.cookie || '').match(/setup_session=([a-f0-9]+)/)
+    if (m) activeSessions.delete(m[1])
+    res.setHeader('Set-Cookie', security.sessionCookie(req, '', 0))
+    res.json({ ok: true })
   })
 
   // Setup page - protejat

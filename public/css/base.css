@@ -1099,6 +1099,22 @@ svg.vol-icon.muted, svg.vol-icon.muted:hover { color: #e53935; }
 }
 #settingsPanel select:focus { outline: none; border-color: var(--accent); }
 #settingsPanel .sp-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border, #2a3a4c); text-align: center; }
+#settingsPanel .sp-admin { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--border, #2a3a4c); }
+#settingsPanel .sp-admin-title { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+#settingsPanel .sp-admin-row { display: flex; gap: 8px; align-items: center; margin: 0; }
+#settingsPanel .sp-admin-row input {
+  flex: 1; min-width: 0; padding: 9px 10px; border-radius: 8px; font-size: 13px;
+  background: var(--bg3, #222a33); color: var(--text, #e6edf3); border: 1px solid var(--border, #2a3a4c);
+}
+#settingsPanel .sp-admin-row input:focus { outline: none; border-color: var(--accent); }
+#settingsPanel .sp-admin-btn {
+  padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; white-space: nowrap;
+  background: transparent; color: var(--accent); border: 1px solid var(--accent);
+}
+#settingsPanel .sp-admin-btn:hover { background: rgba(var(--accent-rgb, 0,210,255), 0.12); }
+#settingsPanel .sp-admin-btn:disabled { opacity: .5; cursor: default; }
+#settingsPanel .sp-admin-ok { flex: 1; font-size: 13px; color: var(--text, #e6edf3); }
+#settingsPanel .sp-admin-err { min-height: 0; font-size: 12px; color: var(--warn, #ffab40); }
 #settingsPanel .sp-setup {
   display: block; padding: 9px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px;
   color: var(--accent); border: 1px solid var(--accent);

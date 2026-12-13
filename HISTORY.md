@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### New
+- Admin login in the settings panel of the main page (the Setup password), without opening Setup: what is for the admin, such as the buttons of plugins, shows at once; log out from the same place.
+- Setup shows a "Loading…" screen until the saved settings are in the page.
 - Plugins: a folder in `plugins/` adds to the webserver without changing it (a button with a panel in the page, a device the server drives). Setup has a Plugins card with on / off and the settings each plugin declares in its `plugin.json`. A plugin gets what is tuned, can send the commands a page sends, can read the decoded sound and keeps its files in `data/plugins/`; it installs nothing. For plugin authors: `plugins/README.md`.
 
 ### Fixed

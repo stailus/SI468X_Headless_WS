@@ -357,6 +357,68 @@ function toggleSettingsPanel(ev) {
   document.getElementById('settingsBackdrop').classList.add('open')
 }
 
+// admin login in the settings panel: the Setup session (cookie), without leaving the page
+function adminChanged(admin) {
+  window.isAdmin = !!admin
+  document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: !!admin } }))
+}
+async function buildAdminBox(box, tt) {
+  let admin = false
+  try { admin = !!(await (await fetch('/setup/whoami', { cache: 'no-store' })).json()).admin } catch (e) {}
+  box.innerHTML = ''
+  const title = document.createElement('span')
+  title.className = 'sp-admin-title'
+  title.textContent = tt('set_admin', 'Admin')
+  box.appendChild(title)
+  if (admin) {
+    const row = document.createElement('div')
+    row.className = 'sp-admin-row'
+    const who = document.createElement('div')
+    who.className = 'sp-admin-ok'
+    who.textContent = '\u2713 ' + tt('set_admin_in', 'Logged in')
+    const out = document.createElement('button')
+    out.type = 'button'
+    out.className = 'sp-admin-btn'
+    out.textContent = tt('set_logout', 'Log out')
+    out.onclick = async () => {
+      try { await fetch('/setup/logout', { method: 'POST' }) } catch (e) {}
+      adminChanged(false)
+      buildAdminBox(box, tt)
+    }
+    row.appendChild(who); row.appendChild(out)
+    box.appendChild(row)
+    return
+  }
+  const form = document.createElement('form')
+  form.className = 'sp-admin-row'
+  const pw = document.createElement('input')
+  pw.type = 'password'
+  pw.autocomplete = 'current-password'
+  pw.placeholder = tt('set_password', 'Password')
+  const go = document.createElement('button')
+  go.type = 'submit'
+  go.className = 'sp-admin-btn'
+  go.textContent = tt('set_login', 'Log in')
+  const err = document.createElement('div')
+  err.className = 'sp-admin-err'
+  form.appendChild(pw); form.appendChild(go)
+  box.appendChild(form); box.appendChild(err)
+  form.onsubmit = async ev => {
+    ev.preventDefault()
+    if (!pw.value) return
+    err.textContent = ''
+    go.disabled = true
+    try {
+      const r = await fetch('/setup/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw.value }) })
+      const j = await r.json().catch(() => ({}))
+      if (r.ok) { adminChanged(true); buildAdminBox(box, tt); return }
+      err.textContent = j.error || ('Error ' + r.status)
+    } catch (e) { err.textContent = e.message }
+    go.disabled = false
+    pw.select()
+  }
+}
+
 function buildSettingsPanel(panel) {
   const tt = (k, def) => { const v = (typeof t === 'function') ? t(k) : k; return v && v !== k ? v : def }
   const ls = k => { try { return localStorage.getItem(k) } catch (e) { return null } }
@@ -428,6 +490,13 @@ function buildSettingsPanel(panel) {
       else await I18N.set(lang.sel.value, true)
     }
   }
+
+  // Admin: log in here (the Setup password) and what is for the admin shows on the page
+  // (plugins listen to "admin:change"); Setup itself below
+  const adm = document.createElement('div')
+  adm.className = 'sp-admin'
+  panel.appendChild(adm)
+  buildAdminBox(adm, tt)
 
   // Setup (admin) + versiune
   const foot = document.createElement('div')
