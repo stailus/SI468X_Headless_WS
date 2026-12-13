@@ -4,7 +4,7 @@
 //
 //   plugins/<name>/plugin.json   title, version, description, settings (optional)
 //   plugins/<name>/server.js     module.exports = api => { ... }       (optional)
-//   plugins/<name>/client.js     loaded by the main page               (optional)
+//   plugins/<name>/client.js     its tile and panel in the page's plugin bar (optional)
 //   plugins/<name>/public/       served as /plugins/<name>/...         (optional)
 //
 // A plugin installs nothing: it uses Node's own modules and the webserver's packages. What it
@@ -57,6 +57,8 @@ function readManifest(dir, name) {
     title: str(m.title, 60) || name, version: str(m.version, 20), description: str(m.description, 400), author: str(m.author, 80),
     platforms: Array.isArray(m.platforms) ? m.platforms.map(String) : null,
     restart: m.restart === true,                   // settings apply only after a restart of the webserver
+    access: m.access === 'all' ? 'all' : 'admin',  // who sees it in the page's plugin bar (its routes guard themselves)
+    panel: ['wide', 'window'].includes(m.panel) ? m.panel : 'normal',
     settings
   }
 }
@@ -146,13 +148,21 @@ function load(app, express) {
     info(`[plugins] ${name}${p.manifest.version ? ' ' + p.manifest.version : ''}: loaded`)
     const cli = path.join(dir, 'client.js')
     if (fs.existsSync(cli)) {
-      app.get(`/plugins/${name}/client.js`, (req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(cli))
+      const guard = p.manifest.access === 'all' ? (req, res, next) => next() : requireAdmin
+      app.get(`/plugins/${name}/client.js`, guard, (req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(cli))
       clients.push(name); p.client = true
     }
     const pub = path.join(dir, 'public')
     if (fs.existsSync(pub)) app.use(`/plugins/${name}`, express.static(pub, { dotfiles: 'deny' }))
   }
   if (plugins.size) { try { require('./websocket').onBroadcast(m => { for (const t of taps) t(m) }) } catch (e) {} }
+
+  // the page's plugin bar (public/js/plugins-ui.js): the plugins this visitor may see
+  app.get('/plugins/list', (req, res) => {
+    const admin = isValidSession(req)
+    res.set('Cache-Control', 'no-store').json({ admin, plugins: [...plugins.values()].filter(p => p.loaded && p.client && (admin || p.manifest.access === 'all'))
+      .map(p => ({ name: p.name, title: p.manifest.title, access: p.manifest.access, panel: p.manifest.panel })) })
+  })
 
   // Setup -> Plugins
   app.get('/setup/plugins', requireAdmin, (req, res) => {
@@ -193,11 +203,10 @@ function load(app, express) {
   })
 }
 
-// the main page: a <script> for each running plugin with a client.js
+// the main page: the plugin bar, which loads the client.js of the plugins the visitor may see
 function inject(html) {
   if (!clients.length) return html
-  const tags = clients.map(n => `<script src="/plugins/${n}/client.js"></script>`).join('\n')
-  return html.replace('</body>', tags + '\n</body>')
+  return html.replace('</body>', '<script src="/js/plugins-ui.js?v=20261213"></script>\n</body>')
 }
 
 // the Setup page: the Plugins card (filled by public/js/setup-plugins.js), before "Connected Clients"
@@ -208,7 +217,7 @@ function injectSetup(html) {
   const nl = html.includes('\r\n') ? '\r\n' : '\n'
   const mark = SETUP_MARK.replace(/\n/g, nl)
   if (!html.includes(mark)) return html
-  return html.replace(mark, card.replace(/\n/g, nl) + mark).replace('</body>', '<script src="/js/setup-plugins.js?v=20261213c"></script>' + nl + '</body>')
+  return html.replace(mark, card.replace(/\n/g, nl) + mark).replace('</body>', '<script src="/js/setup-plugins.js?v=20261213d"></script>' + nl + '</body>')
 }
 
 module.exports = { load, inject, injectSetup }

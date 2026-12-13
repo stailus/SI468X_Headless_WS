@@ -5,7 +5,7 @@ a device the server drives, a link to another system. It is a folder in `plugins
 
     plugins/<name>/plugin.json   what it is and its settings      (optional)
     plugins/<name>/server.js     runs in the webserver            (optional)
-    plugins/<name>/client.js     runs in the main page            (optional)
+    plugins/<name>/client.js     its tile and panel in the page   (optional)
     plugins/<name>/public/       served as /plugins/<name>/...    (optional)
 
 `<name>`: letters, digits, `-`, `_`. Nothing else of the folder is served.
@@ -37,6 +37,8 @@ To remove a plugin, delete its folder and restart. Its saved data is in `data/pl
   "description": "One line shown in Setup.",
   "author": "",
   "platforms": ["linux"],
+  "access": "admin",
+  "panel": "normal",
   "restart": false,
   "settings": [
     { "key": "host", "type": "text", "label": "Broker", "default": "192.168.1.2", "help": "shown under the field" },
@@ -49,6 +51,9 @@ To remove a plugin, delete its folder and restart. Its saved data is in `data/pl
 ```
 
 - `platforms`: where it can run (`linux`, `win32`, `darwin`); left out: everywhere.
+- `access`: who sees the plugin in the page: `admin` (logged in to Setup; the default) or `all`.
+  This is about showing it; the plugin's own routes still guard themselves (`api.requireAdmin`).
+- `panel`: `normal`, `wide` or `window` (see client.js below).
 - `restart: true`: a change of settings needs a restart of the webserver. Otherwise the plugin
   gets the new settings at once through `api.onSettings`.
 - A password is never sent back to the Setup page; an empty field on save keeps the saved one.
@@ -94,6 +99,28 @@ Messages (`tuner.on`) worth knowing: `mode`, `fmFreq`, `fmPS`, `fmRT`, `activeSe
 
 ## client.js
 
-Runs in the main page after the webserver's scripts. Whether the visitor is logged in to Setup
-it learns from its own routes (403 or not); the page fires `admin:change` on `document` when
-that changes, where the page has a login of its own.
+Loaded by the main page for the visitors who may see the plugin (`access` in plugin.json: an
+`admin` plugin's client.js is not even served to someone who is not logged in to Setup). It
+registers the plugin with the page's plugin bar: the button next to the gear, which opens a side
+panel with one tile for each plugin.
+
+```js
+Si468xPlugins.register('myplugin', {
+  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">...</svg>',
+  label: 'Short name',                       // under the icon; left out: the title of plugin.json
+  status: async () => ({ text: '30°', live: true }),   // the small line under the name (or just a string)
+  mount(el, ctx) { el.innerHTML = '...' },   // a click on the tile: build the panel inside el
+  unmount() { }                              // the panel is closed: stop timers
+})
+```
+
+- `status()` is called when the bar opens and every 3 s while the tiles show; `live: true`
+  marks the tile as active. Keep it to a word or two.
+- `mount(el, ctx)`: `el` is empty and belongs to the plugin until `unmount()`; `ctx.close()`
+  closes the panel.
+- Where the panel opens is `panel` in plugin.json: `normal` (in the side panel, 300 px),
+  `wide` (the side panel widens to 520 px) or `window` (a centred window up to 900 px, for
+  something like a map or a wide table). On a phone the side panel takes the whole screen.
+
+The page fires `admin:change` on `document` when someone logs in or out from the settings
+panel; the bar then reloads its list by itself.
