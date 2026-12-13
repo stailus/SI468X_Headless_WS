@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- An example plugin comes with the webserver (`plugins/demo/`): for everyone, shows what is tuned; off until switched on in Setup. A plugin can ask to start switched off (`"enabled": false` in its `plugin.json`).
 - Plugin bar in the main page: one button next to the gear opens a side panel with a tile for each plugin (icon, name, a line of state); a click opens the plugin's panel there, wider, or in a window, as its `plugin.json` asks. A plugin is for everyone or for the admin only (`access`); visitors see the first kind, the admin both.
 - Admin login in the settings panel of the main page (the Setup password), without opening Setup: what is for the admin, such as the buttons of plugins, shows at once; log out from the same place.
 - Setup shows a "Loading…" screen until the saved settings are in the page.

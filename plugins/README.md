@@ -10,11 +10,17 @@ a device the server drives, a link to another system. It is a folder in `plugins
 
 `<name>`: letters, digits, `-`, `_`. Nothing else of the folder is served.
 
+## The example
+
+`plugins/demo/` comes with the webserver: a plugin for everyone that shows what is tuned and
+nothing more, about sixty commented lines. It is off until switched on in Setup → Plugins. Copy
+the folder under another name to start a plugin of your own.
+
 ## Installing one
 
 Put its folder into `plugins/` (unpack the archive there, or `git clone` it there) and restart
 the webserver. It then shows in **Setup → Plugins**, where it is switched on or off and where
-its settings are. Everything in `plugins/` except this README is ignored by the webserver's git,
+its settings are. Everything in `plugins/` except this README and `demo/` is ignored by the webserver's git,
 so updating the webserver does not touch the plugins and the other way round.
 
 To remove a plugin, delete its folder and restart. Its saved data is in `data/plugins/<name>/`.
@@ -51,6 +57,7 @@ To remove a plugin, delete its folder and restart. Its saved data is in `data/pl
 ```
 
 - `platforms`: where it can run (`linux`, `win32`, `darwin`); left out: everywhere.
+- `"enabled": false`: the plugin is off until someone switches it on in Setup (left out: on).
 - `access`: who sees the plugin in the page: `admin` (logged in to Setup; the default) or `all`.
   This is about showing it; the plugin's own routes still guard themselves (`api.requireAdmin`).
 - `panel`: `normal`, `wide` or `window` (see client.js below).

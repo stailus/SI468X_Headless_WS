@@ -1,0 +1,13 @@
+{
+  "title": "Demo",
+  "version": "1.0",
+  "description": "An example plugin for everyone: shows what is tuned. Does nothing else; a starting point for writing a plugin.",
+  "author": "mc_popa",
+  "enabled": false,
+  "access": "all",
+  "panel": "normal",
+  "settings": [
+    { "key": "greeting", "type": "text", "label": "Text shown in the panel", "default": "Hello from a plugin" },
+    { "key": "showCount", "type": "checkbox", "label": "Show how many times the station was changed", "default": true }
+  ]
+}

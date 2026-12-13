@@ -10,3 +10,4 @@ verify.sh
 # plugins (each one is its own folder, not part of this repository)
 plugins/*
 !plugins/README.md
+!plugins/demo/

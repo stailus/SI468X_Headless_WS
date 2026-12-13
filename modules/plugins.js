@@ -57,6 +57,7 @@ function readManifest(dir, name) {
     title: str(m.title, 60) || name, version: str(m.version, 20), description: str(m.description, 400), author: str(m.author, 80),
     platforms: Array.isArray(m.platforms) ? m.platforms.map(String) : null,
     restart: m.restart === true,                   // settings apply only after a restart of the webserver
+    enabledDefault: m.enabled !== false,           // "enabled": false -> off until switched on in Setup
     access: m.access === 'all' ? 'all' : 'admin',  // who sees it in the page's plugin bar (its routes guard themselves)
     panel: ['wide', 'window'].includes(m.panel) ? m.panel : 'normal',
     settings
@@ -125,7 +126,8 @@ function load(app, express) {
   clients = []
   for (const name of list()) {
     const dir = path.join(DIR, name)
-    const p = { name, dir, manifest: readManifest(dir, name), enabled: cfg[name]?.enabled !== false, loaded: false, error: '', client: false, onSettings: null }
+    const p = { name, dir, manifest: readManifest(dir, name), enabled: false, loaded: false, error: '', client: false, onSettings: null }
+    p.enabled = cfg[name]?.enabled ?? p.manifest.enabledDefault
     plugins.set(name, p)
     if (!p.enabled) { info(`[plugins] ${name}: off`); continue }
     if (p.manifest.platforms && !p.manifest.platforms.includes(process.platform)) {
@@ -170,7 +172,7 @@ function load(app, express) {
     res.set('Cache-Control', 'no-store').json({ plugins: [...plugins.values()].map(p => {
       const vals = settingsOf(p, (c[p.name] || {}).settings)
       return { name: p.name, title: p.manifest.title, version: p.manifest.version, description: p.manifest.description, author: p.manifest.author,
-        enabled: c[p.name]?.enabled !== false, running: p.loaded, error: p.error,
+        enabled: c[p.name]?.enabled ?? p.manifest.enabledDefault, running: p.loaded, error: p.error,
         // a password is not sent back: "set" says there is one, an empty field on save keeps it
         settings: p.manifest.settings.map(f => ({ ...f, value: f.type === 'password' ? '' : vals[f.key], set: f.type === 'password' ? !!vals[f.key] : undefined })) }
     }) })
@@ -188,7 +190,7 @@ function load(app, express) {
       if (f.type === 'password' && inp[f.key] === '') continue          // empty: keep the one saved
       next[f.key] = inp[f.key]
     }
-    const enabled = req.body?.enabled === undefined ? cur.enabled !== false : req.body.enabled !== false
+    const enabled = req.body?.enabled === undefined ? (cur.enabled ?? p.manifest.enabledDefault) : req.body.enabled !== false
     c[p.name] = { enabled, settings: settingsOf(p, next) }
     try { writeCfg(c) } catch (e) { return res.status(500).json({ error: e.message }) }
     const changed = JSON.stringify(before) !== JSON.stringify(c[p.name].settings)
