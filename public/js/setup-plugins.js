@@ -17,7 +17,7 @@
   #pluginsList .plg-st { font-size:12px; margin-left:8px; white-space:nowrap; }
   #pluginsList .plg-err { font-size:12px; color:var(--error); margin-top:2px; }
   #pluginsList .plg .toggle { flex:none; }
-  #pluginsList .plg-cfg { width:auto; flex:none; padding:6px 14px; }
+  #pluginsList .plg-cfg { width:auto; flex:none; margin:0; padding:6px 14px; }
   #pluginsList .plg-cfg[disabled] { visibility:hidden; }
   #plgModal { position:fixed; inset:0; z-index:5000; display:flex; align-items:center; justify-content:center; padding:16px;
     background:rgba(0,0,0,.6); }
@@ -26,7 +26,9 @@
   #plgModal .m-title { font-size:16px; font-weight:600; color:var(--accent); }
   #plgModal .m-desc { font-size:12px; color:var(--text-dim); margin:6px 0 4px; line-height:1.45; }
   #plgModal .m-foot { display:flex; align-items:center; gap:10px; margin-top:18px; }
-  #plgModal .m-foot .btn { width:auto; padding:8px 18px; }
+  #plgModal .m-foot .btn { width:auto; height:36px !important; min-height:0 !important; margin:0 !important; padding:0 18px !important; box-sizing:border-box !important; display:inline-flex; align-items:center;
+    justify-content:center; font:inherit; font-size:12px; font-weight:600; letter-spacing:1px; line-height:1; border-width:1px; border-style:solid; }
+  #plgModal .m-foot .m-save { border-color:transparent; }
   #plgModal .m-msg { flex:1; font-size:12px; color:var(--text-dim); }`
   const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style)
 

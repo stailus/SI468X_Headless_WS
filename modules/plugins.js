@@ -208,7 +208,7 @@ function injectSetup(html) {
   const nl = html.includes('\r\n') ? '\r\n' : '\n'
   const mark = SETUP_MARK.replace(/\n/g, nl)
   if (!html.includes(mark)) return html
-  return html.replace(mark, card.replace(/\n/g, nl) + mark).replace('</body>', '<script src="/js/setup-plugins.js?v=20261213b"></script>' + nl + '</body>')
+  return html.replace(mark, card.replace(/\n/g, nl) + mark).replace('</body>', '<script src="/js/setup-plugins.js?v=20261213c"></script>' + nl + '</body>')
 }
 
 module.exports = { load, inject, injectSetup }
