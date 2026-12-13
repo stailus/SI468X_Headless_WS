@@ -1077,12 +1077,14 @@ let currentConfig = {}
 
 async function init() {
   setTimeout(() => document.getElementById('setupBoot')?.classList.add('hide'), 8000)   // never stuck
-  try { await loadCurrentConfig() } finally {
+  // the screen goes when the page is complete: the settings, the serial ports and the audio devices
+  try {
+    await loadCurrentConfig()
+    await Promise.allSettled([loadPorts(), loadAudio()])
+  } finally {
     const b = document.getElementById('setupBoot')
     if (b) { b.classList.add('hide'); setTimeout(() => b.remove(), 400) }
   }
-  await loadPorts()
-  await loadAudio()
   await loadClients()
   setInterval(loadClients, 5000)
 }
