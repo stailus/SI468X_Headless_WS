@@ -27,6 +27,10 @@ const emitters = {
 }
 emitters.mp3.setMaxListeners(50)
 emitters.aac.setMaxListeners(50)
+// sunetul necodat (s16le, 48 kHz, stereo), acelasi care merge la masuratorul de loudness:
+// pentru pluginuri (modules/plugins.js, api.audio.onPcm)
+const pcmTap = new EventEmitter()
+pcmTap.setMaxListeners(20)
 
 function codecOf(codec) {
   return codec === 'aac' ? 'aac' : 'mp3'
@@ -179,7 +183,7 @@ function startAudio() {
   }
   if (ffmpeg.stdio[pcmFd]) {
     const loud = require('./loudness')
-    ffmpeg.stdio[pcmFd].on('data', chunk => { try { loud.feed(chunk) } catch (e) {} })
+    ffmpeg.stdio[pcmFd].on('data', chunk => { try { loud.feed(chunk) } catch (e) {} pcmTap.emit('chunk', chunk) })
   }
   // Draineaza stderr (altfel ffmpeg se blocheaza la buffer plin) dar pastraza
   // coada ca sa arate cauza reala in warn-ul de restart in loc de un simplu
@@ -203,4 +207,4 @@ function startAudio() {
   ffmpeg.on('error', e => cleanup(`ffmpeg error: ${e.message}`))
 }
 
-module.exports = { encoders: emitters, startAudio, getEncodingInfo, resolveRequestedCodec }
+module.exports = { pcmTap, encoders: emitters, startAudio, getEncodingInfo, resolveRequestedCodec }

@@ -2212,7 +2212,7 @@ function registerSetup(app) {
 
   // Setup page - protejat
   app.get('/setup', requireAuth, (req, res) => {
-    res.send(setupHTML.split('__SRV_NAME__').join(srvNameHtml()))
+    res.send(require('./plugins').injectSetup(setupHTML.split('__SRV_NAME__').join(srvNameHtml())))
   })
 
   // Get current config

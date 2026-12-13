@@ -445,228 +445,10 @@ function onServicesListReady() {
 // apelat dupa $SIDS / $SEC: SID-urile au venit -> serviciul cerut se poate gasi dupa SID
 function retryPendingService() { if (pendingService) executePendingService(false) }
 
-function broadcast(msg) {
-  const str = JSON.stringify(msg)
-  wssData.clients.forEach(ws => {
-    if (ws.readyState === ws.OPEN) {
-      try { ws.send(str) } catch(e) {}
-    }
-  })
-}
-
-function initWebSocket(server) {
-  // maxPayload: implicit in 'ws' e 100 MB -> cateva mesaje mari umplu memoria.
-  // Clientii trimit doar comenzi JSON mici; audio/rds nu primesc nimic.
-  wssData  = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 })
-  wssAudio = new WebSocketServer({ noServer: true, maxPayload: 1024 })
-  wssRds   = new WebSocketServer({ noServer: true, maxPayload: 1024 })
-
-  server.on('upgrade', (request, socket, head) => {
-    if (request.url === '/data-ws') {
-      wssData.handleUpgrade(request, socket, head, ws => {
-        wssData.emit('connection', ws, request)
-      })
-    } else if (request.url === '/audio-ws' || request.url.startsWith('/audio-ws?')) {
-      wssAudio.handleUpgrade(request, socket, head, ws => {
-        wssAudio.emit('connection', ws, request)
-      })
-    } else if (request.url === '/rds' || request.url.startsWith('/rds?')) {
-      wssRds.handleUpgrade(request, socket, head, ws => {
-        wssRds.emit('connection', ws, request)
-      })
-    } else {
-      socket.destroy()
-    }
-  })
-
-  // RDS raw WS — grupuri brute pentru decodoare externe (ex. RDSExpert)
-  wssRds.on('connection', (ws, req) => {
-    info(`WS RDS raw connected (${ipFromReq(req)})`)
-    ws.on('close', () => info('WS RDS raw disconnected'))
-  })
-
-  // Audio WS
-  wssAudio.on('connection', (ws, req) => {
-    const ip = ipFromReq(req)
-    info(`WS audio connected (${ip})`)
-
-    const cfg = readConfig()
-    const defaultCodec = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'
-    let wanted = null
-    try { wanted = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
-    wanted = resolveRequestedCodec(wanted)
-    const clientId = registerClient('audio-ws', req, { codec: wanted })
-    ws.send(JSON.stringify({ type: 'fallback', data: wanted }))
-    info(`WS audio codec: ${wanted} (default ${defaultCodec})`)
-
-    // Coalesces encoder chunks into ~[FLUSH_MS] writes to reduce WS message overhead.
-    // If the client can't keep up (bufferedAmount grows), chunks are dropped, but the
-    // client is notified once via a {type:'gap'} text frame so it can resync cleanly
-    // instead of decoding a stream with holes (which causes glitches).
-    const FLUSH_MS = 30
-    const MAX_BACKLOG = 256 * 1024
-    let pending = []
-    let pendingBytes = 0
-    let dropping = false
-
-    const flushTimer = setInterval(() => {
-      if (ws.readyState !== ws.OPEN) return
-      touchClient(clientId)
-      if (!pendingBytes) return
-      const payload = pending.length === 1 ? pending[0] : Buffer.concat(pending)
-      pending = []
-      pendingBytes = 0
-      if (ws.bufferedAmount > MAX_BACKLOG) {
-        if (!dropping) {
-          dropping = true
-          try { ws.send(JSON.stringify({ type: 'gap' })) } catch(e) {}
-        }
-        return
-      }
-      dropping = false
-      try { ws.send(payload) } catch(e) {}
-    }, FLUSH_MS)
-
-    const onChunk = chunk => {
-      if (ws.readyState !== ws.OPEN) return
-      pending.push(chunk)
-      pendingBytes += chunk.length
-    }
-
-    encoders[wanted].on('chunk', onChunk)
-
-    ws.on('close', () => {
-      clearInterval(flushTimer)
-      encoders[wanted].off('chunk', onChunk)
-      unregisterClient(clientId)
-      warn(`WS audio disconnected (${ip})`)
-    })
-  })
-
-  // Data WS
-  wssData.on('connection', (ws, req) => {
-    connectionCount++
-    const ip = ipFromReq(req)
-    // Logat in /setup (cookie-ul de sesiune vine si la conexiunea WS): doar atunci
-    // schimbarile se salveaza in config.json si se poate forta EPG peste cooldown
-    const isAdmin = (() => { try { return require('./setup').isValidSession(req) } catch (e) { return false } })()
-    const clientId = registerClient('data-ws', req)
-
-    const geo = geoip.lookup(ip)
-    let location = 'Unknown'
-    if (geo) location = `${geo.city || 'Unknown city'}, ${geo.region || ''}, ${geo.country || ''}`
-    info(`Web client connected (${ip === '::1' ? 'localhost' : ip}) [${connectionCount}] Location: ${location}`)
-
-    // Daca owner-ul EPG se reconecteaza de pe acelasi IP, transfera ownership
-    if (epgGrabActive() && epgGrabOwnerIp === ip && epgGrabOwnerWs && epgGrabOwnerWs.readyState !== epgGrabOwnerWs.OPEN) {
-      info(`EPG grab ownership transferred to reconnected client (${ip})`)
-      epgGrabOwnerWs = ws
-    }
-
-    broadcast({ type: 'connectionCount', count: connectionCount })
-
-    // fara SLS inca: logo-ul SPI al serviciului curent (sau imaginea implicita)
-    const noSls = state.slideshow ? null : require('./serial').serviceImageMsg(state.mode === 'dab' ? state.service : null)
-    const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
-    const fullState = {
-      type: 'fullState',
-      ...state,
-      slideshow:       state.slideshow || noSls.data,
-      slideshowMime:   state.slideshow ? (state.slideshowMime || 'image/jpeg') : noSls.mime,
-      slideshowSource: state.slideshow ? 'sls' : (noSls.source || (noSls.isDefault ? 'default' : '')),
-      slideshowReceived: state.slideshow ? null : (noSls.received || null),
-      hasSlideshow:    !!state.slideshow,
-      fmBandscan:      state.fmBandscan || null,
-      hdStations:      require('./hdservices').stationList(),
-      rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
-      hdRadioEnabled:  cfg.fm?.hd?.enabled === true, // tab-ul HD Radio din "More Info"
-      deemph:          getDeemph(),
-      serverTz:        (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch (e) { return 'UTC' } })(), // ceasul din header
-      uiTheme:         config.ui?.theme || 'cyan',
-      uiSkin:          ({ neon: 'classic', clean: 'modern' })[config.ui?.skin] || config.ui?.skin || 'modern',
-      serverName:      cfg.server?.name || 'Si468X Webserver',
-      build:           APP_VERSION,
-      uiLang:          cfg.ui?.lang || "en",
-      shortNames:      cfg.shortNames?.enabled === true,
-      scanResults:     getScanResultsCompact(),
-      antennaEnabled:  cfg.antenna?.enabled === true,
-      antenna:         cfg.antenna?.current || 0,
-      antennaNames:    cfg.antenna?.names || ['ANT 1', 'ANT 2'],
-      motDebugEnabled: cfg.motDebug?.enabled === true,
-      fmEnabled:       cfg.fm?.enabled !== false,
-      dabEnabled:      cfg.dab?.enabled !== false,
-      location:        cfg.location || { lat: 0, lon: 0 },
-      audioCodec:      cfg.audio?.codec === 'aac' ? 'aac' : 'mp3',
-      // encodare duala: /stream da ambele formate (butonul REC poate alege)
-      audioDual:       cfg.audio?.dualEncode === true,
-      audioBitrates:   { mp3: cfg.audio?.mp3Bitrate || cfg.audio?.bitrate || '320k', aac: cfg.audio?.aacBitrate || cfg.audio?.bitrate || '128k' },
-      audioBitrate:    (() => { const dc = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'; return cfg.audio?.[dc + 'Bitrate'] || cfg.audio?.bitrate || (dc === 'aac' ? '128k' : '320k') })(),
-      // FM
-      mode:      state.mode    || 'dab',
-      fmFreq:    state.fmFreq  || null,
-      fmSignal:  state.fmSignal|| null,
-      fmSNR:     state.fmSNR   || null,
-      fmPI:      state.fmPI    || null,
-      fmPS:      state.fmPS    || null,
-      fmRT:      state.fmRT    || null,
-      fmAF:      state.fmAF    || null,
-	  fmTP:      state.fmTP  ?? null,
-      fmTA:      state.fmTA  ?? false,
-      fmMS:      state.fmMS  ?? null,
-      fmPTY:     state.fmPTY ?? null,
-      fmPTYN:    state.fmPTYN   ?? null,
-      fmLPS:     state.fmLPS    ?? null,
-      fmERT:     state.fmERT    ?? null,
-      fmERTPlus: state.fmERTPlus ?? null,
-      fmECC:     state.fmECC    ?? null,
-      fmDI:      state.fmDI     ?? null,
-      fmRTPlus:  state.fmRTPlus ?? null,
-      // HD Radio
-      hdLogo:    state.hdLogo    || false,
-      hdAcq:     state.hdAcq     || false,
-      hdDigital: state.hdDigital || false,
-      hdAudAcq:  state.hdAudAcq  || false,
-      hdCdnr:    state.hdCdnr    || 0,
-      hdDaai:    state.hdDaai ?? null,
-      hdPsMode:  state.hdPsMode || 0,
-      hdCodec:   state.hdCodec,
-      hdSubs:    state.hdSubs    || 0,
-      hdTitle:   state.hdTitle   || '',
-      hdArtist:  state.hdArtist  || '',
-	  hdCurrentProgram: state.hdCurrentProgram || 0,
-      hdSigList:        state.hdSigList        || {},
-      hdArt:            state.hdArt            || null,
-      hdLogo64:         state.hdLogo64         || null,
-      hdStation:        state.hdStation        || null,
-      hdAlert:          state.hdAlert          || null,
-      hdPty:            state.hdPty            || null,
-	  }
-
-/*
-    if (!state.service  && state.mode !== 'fm') {
-      setTimeout(() => {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(fullState))
-      }, 2000)
-    } else {
-      ws.send(JSON.stringify(fullState))
-    }
-
-*/
-    ws.send(JSON.stringify(fullState))
-
-    // Daca EPG grab e activ, anunta noul client
-    if (epgGrabLocked()) {
-      ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'grabbing', ownerIp: epgGrabOwnerIp }))
-    }
-    if (state.mode === 'dab') ws.send(JSON.stringify(spiStatusMsg()))
-    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./serial').jmlStatusMsg())) } catch (e) {}
-    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./bws').statusMsg())) } catch (e) {}
-    if (epgGrabActive()) {
-      const p = require('./serial').getEpgProgress()
-      ws.send(JSON.stringify({ type: 'epgProgress', active: true, done: p.done, total: p.total, kinds: p.kinds }))
-    }
-
-    const onMessage = raw => {
+// Comenzile de pe WebSocket-ul de date. La nivel de modul, ca sa le poata trimite si un plugin
+// (pluginCommand), prin exact aceleasi verificari ca o pagina.
+function makeDataHandler({ ws, ip, isAdmin, req, clientId }) {
+    return raw => {
       touchClient(clientId)
       let msg
       try { msg = JSON.parse(raw) } catch(e) { return }
@@ -928,6 +710,245 @@ function initWebSocket(server) {
         }
       }
     }
+}
+
+// Pluginuri (modules/plugins.js): o comanda ca de la o pagina logata in Setup, pe postul principal
+let pluginHandler = null
+function pluginCommand(msg) {
+  if (!msg || typeof msg !== 'object') return false
+  if (!pluginHandler) {
+    const ws = { send() {}, readyState: 3, plugin: true }
+    pluginHandler = makeDataHandler({ ws, ip: 'plugin', isAdmin: true, req: { headers: {}, socket: {}, url: '' }, clientId: null })
+  }
+  try { pluginHandler(JSON.stringify(msg)); return true } catch (e) { warn(`plugin command ${msg.type}: ${e.message}`); return false }
+}
+// tot ce pleaca spre pagini ajunge si la pluginuri (starea receptorului, fara cod separat)
+let broadcastTap = null
+function onBroadcast(fn) { broadcastTap = fn }
+
+function broadcast(msg) {
+  if (broadcastTap) { try { broadcastTap(msg) } catch (e) {} }
+  const str = JSON.stringify(msg)
+  wssData.clients.forEach(ws => {
+    if (ws.readyState === ws.OPEN) {
+      try { ws.send(str) } catch(e) {}
+    }
+  })
+}
+
+function initWebSocket(server) {
+  // maxPayload: implicit in 'ws' e 100 MB -> cateva mesaje mari umplu memoria.
+  // Clientii trimit doar comenzi JSON mici; audio/rds nu primesc nimic.
+  wssData  = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 })
+  wssAudio = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  wssRds   = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+
+  server.on('upgrade', (request, socket, head) => {
+    if (request.url === '/data-ws') {
+      wssData.handleUpgrade(request, socket, head, ws => {
+        wssData.emit('connection', ws, request)
+      })
+    } else if (request.url === '/audio-ws' || request.url.startsWith('/audio-ws?')) {
+      wssAudio.handleUpgrade(request, socket, head, ws => {
+        wssAudio.emit('connection', ws, request)
+      })
+    } else if (request.url === '/rds' || request.url.startsWith('/rds?')) {
+      wssRds.handleUpgrade(request, socket, head, ws => {
+        wssRds.emit('connection', ws, request)
+      })
+    } else {
+      socket.destroy()
+    }
+  })
+
+  // RDS raw WS — grupuri brute pentru decodoare externe (ex. RDSExpert)
+  wssRds.on('connection', (ws, req) => {
+    info(`WS RDS raw connected (${ipFromReq(req)})`)
+    ws.on('close', () => info('WS RDS raw disconnected'))
+  })
+
+  // Audio WS
+  wssAudio.on('connection', (ws, req) => {
+    const ip = ipFromReq(req)
+    info(`WS audio connected (${ip})`)
+
+    const cfg = readConfig()
+    const defaultCodec = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'
+    let wanted = null
+    try { wanted = new URL(req.url, 'http://localhost').searchParams.get('codec') } catch (e) {}
+    wanted = resolveRequestedCodec(wanted)
+    const clientId = registerClient('audio-ws', req, { codec: wanted })
+    ws.send(JSON.stringify({ type: 'fallback', data: wanted }))
+    info(`WS audio codec: ${wanted} (default ${defaultCodec})`)
+
+    // Coalesces encoder chunks into ~[FLUSH_MS] writes to reduce WS message overhead.
+    // If the client can't keep up (bufferedAmount grows), chunks are dropped, but the
+    // client is notified once via a {type:'gap'} text frame so it can resync cleanly
+    // instead of decoding a stream with holes (which causes glitches).
+    const FLUSH_MS = 30
+    const MAX_BACKLOG = 256 * 1024
+    let pending = []
+    let pendingBytes = 0
+    let dropping = false
+
+    const flushTimer = setInterval(() => {
+      if (ws.readyState !== ws.OPEN) return
+      touchClient(clientId)
+      if (!pendingBytes) return
+      const payload = pending.length === 1 ? pending[0] : Buffer.concat(pending)
+      pending = []
+      pendingBytes = 0
+      if (ws.bufferedAmount > MAX_BACKLOG) {
+        if (!dropping) {
+          dropping = true
+          try { ws.send(JSON.stringify({ type: 'gap' })) } catch(e) {}
+        }
+        return
+      }
+      dropping = false
+      try { ws.send(payload) } catch(e) {}
+    }, FLUSH_MS)
+
+    const onChunk = chunk => {
+      if (ws.readyState !== ws.OPEN) return
+      pending.push(chunk)
+      pendingBytes += chunk.length
+    }
+
+    encoders[wanted].on('chunk', onChunk)
+
+    ws.on('close', () => {
+      clearInterval(flushTimer)
+      encoders[wanted].off('chunk', onChunk)
+      unregisterClient(clientId)
+      warn(`WS audio disconnected (${ip})`)
+    })
+  })
+
+  // Data WS
+  wssData.on('connection', (ws, req) => {
+    connectionCount++
+    const ip = ipFromReq(req)
+    // Logat in /setup (cookie-ul de sesiune vine si la conexiunea WS): doar atunci
+    // schimbarile se salveaza in config.json si se poate forta EPG peste cooldown
+    const isAdmin = (() => { try { return require('./setup').isValidSession(req) } catch (e) { return false } })()
+    const clientId = registerClient('data-ws', req)
+
+    const geo = geoip.lookup(ip)
+    let location = 'Unknown'
+    if (geo) location = `${geo.city || 'Unknown city'}, ${geo.region || ''}, ${geo.country || ''}`
+    info(`Web client connected (${ip === '::1' ? 'localhost' : ip}) [${connectionCount}] Location: ${location}`)
+
+    // Daca owner-ul EPG se reconecteaza de pe acelasi IP, transfera ownership
+    if (epgGrabActive() && epgGrabOwnerIp === ip && epgGrabOwnerWs && epgGrabOwnerWs.readyState !== epgGrabOwnerWs.OPEN) {
+      info(`EPG grab ownership transferred to reconnected client (${ip})`)
+      epgGrabOwnerWs = ws
+    }
+
+    broadcast({ type: 'connectionCount', count: connectionCount })
+
+    // fara SLS inca: logo-ul SPI al serviciului curent (sau imaginea implicita)
+    const noSls = state.slideshow ? null : require('./serial').serviceImageMsg(state.mode === 'dab' ? state.service : null)
+    const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
+    const fullState = {
+      type: 'fullState',
+      ...state,
+      slideshow:       state.slideshow || noSls.data,
+      slideshowMime:   state.slideshow ? (state.slideshowMime || 'image/jpeg') : noSls.mime,
+      slideshowSource: state.slideshow ? 'sls' : (noSls.source || (noSls.isDefault ? 'default' : '')),
+      slideshowReceived: state.slideshow ? null : (noSls.received || null),
+      hasSlideshow:    !!state.slideshow,
+      fmBandscan:      state.fmBandscan || null,
+      hdStations:      require('./hdservices').stationList(),
+      rdsRegion:       cfg.rds?.region || 'rds',   // din config-ul curent (se poate schimba din setup)
+      hdRadioEnabled:  cfg.fm?.hd?.enabled === true, // tab-ul HD Radio din "More Info"
+      deemph:          getDeemph(),
+      serverTz:        (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch (e) { return 'UTC' } })(), // ceasul din header
+      uiTheme:         config.ui?.theme || 'cyan',
+      uiSkin:          ({ neon: 'classic', clean: 'modern' })[config.ui?.skin] || config.ui?.skin || 'modern',
+      serverName:      cfg.server?.name || 'Si468X Webserver',
+      build:           APP_VERSION,
+      uiLang:          cfg.ui?.lang || "en",
+      shortNames:      cfg.shortNames?.enabled === true,
+      scanResults:     getScanResultsCompact(),
+      antennaEnabled:  cfg.antenna?.enabled === true,
+      antenna:         cfg.antenna?.current || 0,
+      antennaNames:    cfg.antenna?.names || ['ANT 1', 'ANT 2'],
+      motDebugEnabled: cfg.motDebug?.enabled === true,
+      fmEnabled:       cfg.fm?.enabled !== false,
+      dabEnabled:      cfg.dab?.enabled !== false,
+      location:        cfg.location || { lat: 0, lon: 0 },
+      audioCodec:      cfg.audio?.codec === 'aac' ? 'aac' : 'mp3',
+      // encodare duala: /stream da ambele formate (butonul REC poate alege)
+      audioDual:       cfg.audio?.dualEncode === true,
+      audioBitrates:   { mp3: cfg.audio?.mp3Bitrate || cfg.audio?.bitrate || '320k', aac: cfg.audio?.aacBitrate || cfg.audio?.bitrate || '128k' },
+      audioBitrate:    (() => { const dc = cfg.audio?.codec === 'aac' ? 'aac' : 'mp3'; return cfg.audio?.[dc + 'Bitrate'] || cfg.audio?.bitrate || (dc === 'aac' ? '128k' : '320k') })(),
+      // FM
+      mode:      state.mode    || 'dab',
+      fmFreq:    state.fmFreq  || null,
+      fmSignal:  state.fmSignal|| null,
+      fmSNR:     state.fmSNR   || null,
+      fmPI:      state.fmPI    || null,
+      fmPS:      state.fmPS    || null,
+      fmRT:      state.fmRT    || null,
+      fmAF:      state.fmAF    || null,
+	  fmTP:      state.fmTP  ?? null,
+      fmTA:      state.fmTA  ?? false,
+      fmMS:      state.fmMS  ?? null,
+      fmPTY:     state.fmPTY ?? null,
+      fmPTYN:    state.fmPTYN   ?? null,
+      fmLPS:     state.fmLPS    ?? null,
+      fmERT:     state.fmERT    ?? null,
+      fmERTPlus: state.fmERTPlus ?? null,
+      fmECC:     state.fmECC    ?? null,
+      fmDI:      state.fmDI     ?? null,
+      fmRTPlus:  state.fmRTPlus ?? null,
+      // HD Radio
+      hdLogo:    state.hdLogo    || false,
+      hdAcq:     state.hdAcq     || false,
+      hdDigital: state.hdDigital || false,
+      hdAudAcq:  state.hdAudAcq  || false,
+      hdCdnr:    state.hdCdnr    || 0,
+      hdDaai:    state.hdDaai ?? null,
+      hdPsMode:  state.hdPsMode || 0,
+      hdCodec:   state.hdCodec,
+      hdSubs:    state.hdSubs    || 0,
+      hdTitle:   state.hdTitle   || '',
+      hdArtist:  state.hdArtist  || '',
+	  hdCurrentProgram: state.hdCurrentProgram || 0,
+      hdSigList:        state.hdSigList        || {},
+      hdArt:            state.hdArt            || null,
+      hdLogo64:         state.hdLogo64         || null,
+      hdStation:        state.hdStation        || null,
+      hdAlert:          state.hdAlert          || null,
+      hdPty:            state.hdPty            || null,
+	  }
+
+/*
+    if (!state.service  && state.mode !== 'fm') {
+      setTimeout(() => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(fullState))
+      }, 2000)
+    } else {
+      ws.send(JSON.stringify(fullState))
+    }
+
+*/
+    ws.send(JSON.stringify(fullState))
+
+    // Daca EPG grab e activ, anunta noul client
+    if (epgGrabLocked()) {
+      ws.send(JSON.stringify({ type: 'epgGrabStatus', status: 'grabbing', ownerIp: epgGrabOwnerIp }))
+    }
+    if (state.mode === 'dab') ws.send(JSON.stringify(spiStatusMsg()))
+    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./serial').jmlStatusMsg())) } catch (e) {}
+    if (state.mode === 'dab') try { ws.send(JSON.stringify(require('./bws').statusMsg())) } catch (e) {}
+    if (epgGrabActive()) {
+      const p = require('./serial').getEpgProgress()
+      ws.send(JSON.stringify({ type: 'epgProgress', active: true, done: p.done, total: p.total, kinds: p.kinds }))
+    }
+
+    const onMessage = makeDataHandler({ ws, ip, isAdmin, req, clientId })
     // o exceptie intr-o comanda nu are voie sa opreasca serverul (orice vizitator poate trimite orice)
     ws.on('message', raw => { try { onMessage(raw) } catch (e) { warn(`WS message error (${ip}): ${e.message}`) } })
 
@@ -959,5 +980,5 @@ function broadcastRdsRaw(text) {
   })
 }
 
-module.exports = { resolveServiceId, retryPendingService, onMuxReset, epgBusy: epgGrabActive, initWebSocket, broadcast, setSerialPort, onServicesListReady, onEpgCarouselEnd, listEpgGrabs, resetEpgGrab, spiStatusMsg, findEpgService, maybeStartAutoEpg, maybeRadioDns, stopFmSeek, broadcastRdsRaw, performModeSwitch, restartDab }
+module.exports = { pluginCommand, onBroadcast, resolveServiceId, retryPendingService, onMuxReset, epgBusy: epgGrabActive, initWebSocket, broadcast, setSerialPort, onServicesListReady, onEpgCarouselEnd, listEpgGrabs, resetEpgGrab, spiStatusMsg, findEpgService, maybeStartAutoEpg, maybeRadioDns, stopFmSeek, broadcastRdsRaw, performModeSwitch, restartDab }
 require('./bws').setBroadcast(broadcast)

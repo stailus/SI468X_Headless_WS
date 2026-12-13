@@ -53,6 +53,9 @@ registerEpg(app)
 registerMediaSession(app)
 registerFmLogo(app)
 registerHdMaps(app)
+// plugins: plugins/<name>/ (not in git; see plugins/README.md)
+const plugins = require('./modules/plugins')
+plugins.load(app, express)
 
 // ── PWA / iconita (inainte erau 404 in consola) ──
 // manifest generat din config (numele serverului apare la "Add to home screen")
@@ -101,6 +104,7 @@ app.get(['/', '/index.html'], (req, res, next) => {
     html = html.replace('<title>Si468X Webserver</title>', `<title>${esc}</title>`)
                .replace('<meta name="apple-mobile-web-app-title" content="DAB Radio">', `<meta name="apple-mobile-web-app-title" content="${esc}">`)
   }
+  html = plugins.inject(html)
   res.set('Cache-Control', 'no-cache').type('html').send(html)
 })
 
