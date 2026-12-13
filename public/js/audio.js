@@ -56,6 +56,17 @@ function connectAudioWs() {
   connect3lasAudioStream()
 }
 
+// The server is not there (it restarts, the network dropped): a connection that never opened
+// gets no "disconnected", so nothing tried again and the page stayed silent with Play on,
+// until a reload. Keep trying every 2 s while Play is on.
+let audioRetryTimer = null
+function audioConnectFailed(e, connect) {
+  if (!/Could not connect/i.test(String(e)) || !isPlaying) return
+  try { liveAudioPlayer?.Stop?.() } catch (err) {}
+  clearTimeout(audioRetryTimer)
+  audioRetryTimer = setTimeout(() => { audioRetryTimer = null; if (isPlaying) connect() }, 2000)
+}
+
 function connect3lasAudioStream() {
   window._expectedAudioCodec = 'mp3'
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -72,7 +83,7 @@ function connect3lasAudioStream() {
     const wsClient = new WebSocketClient(
       logger,
       wsUrl,
-      (e) => { console.log('ws error', e) },
+      (e) => { console.log('ws error', e); audioConnectFailed(e, connect3lasAudioStream) },
       () => {
         liveAudioPlayer.Init(wsClient)
         if (liveAudioPlayer?.Audio?.state === 'suspended') {
@@ -130,7 +141,7 @@ function connectMseAudioStream() {
     const wsClient = new WebSocketClient(
       logger,
       wsUrl,
-      (e) => { console.log('ws error', e) },
+      (e) => { console.log('ws error', e); audioConnectFailed(e, connectMseAudioStream) },
       () => {
         liveAudioPlayer?.Init()
       },
