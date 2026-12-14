@@ -58,15 +58,16 @@ function hashPassword(password) {
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${hash.toString('hex')}`
 }
 
-function verifyHash(password, stored) {
+// Not scryptSync: on a slow board it holds the whole server for up to a second (the audio stops for that long)
+async function verifyHash(password, stored) {
   const parts = String(stored || '').split('$')
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false
   const [, N, r, p, saltHex, hashHex] = parts
   const expected = Buffer.from(hashHex, 'hex')
   let got
   try {
-    got = crypto.scryptSync(String(password), Buffer.from(saltHex, 'hex'), expected.length,
-      { N: +N, r: +r, p: +p, maxmem: 64 * 1024 * 1024 })
+    got = await new Promise((res, rej) => crypto.scrypt(String(password), Buffer.from(saltHex, 'hex'), expected.length,
+      { N: +N, r: +r, p: +p, maxmem: 64 * 1024 * 1024 }, (e, k) => e ? rej(e) : res(k)))
   } catch (e) { return false }
   return got.length === expected.length && crypto.timingSafeEqual(got, expected)
 }
@@ -83,7 +84,7 @@ function hasPassword(cfg) {
 }
 
 // Verifica parola; o parola veche, in clar, e convertita pe loc in hash (o singura data)
-function checkPassword(cfg, password, saveConfig) {
+async function checkPassword(cfg, password, saveConfig) {
   if (typeof password !== 'string' || !password) return false
   if (cfg.auth?.passwordHash) return verifyHash(password, cfg.auth.passwordHash)
   if (cfg.auth?.password && safeEqualStr(password, cfg.auth.password)) {

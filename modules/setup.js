@@ -2137,7 +2137,7 @@ function registerSetup(app) {
     if (isValidSession(req)) return res.redirect(safeNext(req.query.next) || '/setup')
     res.send(loginHTML.replace('__UI_THEME__', readConfig().ui?.theme || 'cyan').split('__SRV_NAME__').join(srvNameHtml()))
   })
-  app.post('/setup/login', express.json(), (req, res) => {
+  app.post('/setup/login', express.json(), async (req, res) => {
     const ip = security.clientIp(req)
     const wait = security.loginBlocked(ip)
     if (wait) {
@@ -2145,7 +2145,7 @@ function registerSetup(app) {
     }
     const cfg = readConfig()
     const { password } = req.body || {}
-    if (!security.hasPassword(cfg) || !security.checkPassword(cfg, password, saveConfig)) {
+    if (!security.hasPassword(cfg) || !(await security.checkPassword(cfg, password, saveConfig))) {
       security.loginFailed(ip)
       require('./logger').warn(`[SETUP] failed login from ${ip}`)
       return res.status(401).json({ error: 'Wrong password' })
