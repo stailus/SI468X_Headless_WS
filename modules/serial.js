@@ -556,10 +556,15 @@ function initSerial() {
 
   port.on('error', err => error(`Serial error: ${err.message}`))
   port.on('close', () => warn(`Port Serial ${port.path} closed`))
+  // board that no longer takes commands, port that closed: see boardwatch.js
+  const boardWatch = require('./boardwatch').attach(port, { info, warn, baudRate: config.serial.baudRate })
+  let fwLogged = false   // the firmware build is logged once after each opening of the port (and when it changes)
+  port.on('open', () => { fwLogged = false })
 
   parser.on('data', raw => {
     const line = decodeSerialLine(raw).trim()
     if (!line) return
+    boardWatch.onLine(line)
     // ===== LOG RAW SERIAL (diagnostic phantom mux) =====
     // Scriem in serial.log fiecare linie de pe serial, cu timestamp si canalul curent.
     // Sarim $S= (signal) si $R= (RDS) ca sa nu inundam fisierul. Slideshow-ul ($M=
@@ -607,8 +612,11 @@ function initSerial() {
     }
 
     if (line.startsWith('*VER=')) {
-      state.fwBuild = line.slice(5).trim()
-      info(`Firmware build: ${state.fwBuild}`)
+      const fwBuild = line.slice(5).trim()
+      // also asked by the watchdog while nothing else is sent: logged once per opening of the port and when it changes
+      if (!fwLogged || fwBuild !== state.fwBuild) info(`Firmware build: ${fwBuild}`)
+      fwLogged = true
+      state.fwBuild = fwBuild
       return
     }
 

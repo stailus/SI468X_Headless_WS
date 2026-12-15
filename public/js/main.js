@@ -1157,6 +1157,8 @@ function handleMessage(msg) {
       break
 
     case 'mode':
+      // DAB -> FM: not the PS / radiotext of the station heard last time on FM (they stayed in the page until the tune)
+      if (msg.data === 'fm' && currentMode !== 'fm') resetFmRdsUI()
       setMode(msg.data)
       updateEpgBtn()
       break
