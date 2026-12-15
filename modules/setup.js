@@ -844,6 +844,23 @@ const setupHTML = `<!DOCTYPE html>
               <input type="text" id="antName1" value="ANT 2" maxlength="16">
             </div>
           </div>
+          <div class="toggle-wrap" id="antBandWrap" style="margin:12px 0 8px;" title="Each band on its own input: the server switches the antenna with the mode and the selector in the main page is hidden.">
+            <label class="toggle">
+              <input type="checkbox" id="antByBand">
+              <span class="toggle-slider"></span>
+            </label>
+            <span>Antenna by band</span>
+          </div>
+          <div class="ant-name-grid" id="antBandGrid">
+            <div>
+              <label>DAB</label>
+              <select id="antBandDab"><option value="0">Input A (1)</option><option value="1">Input B (2)</option></select>
+            </div>
+            <div>
+              <label>FM / HD Radio</label>
+              <select id="antBandFm"><option value="0">Input A (1)</option><option value="1">Input B (2)</option></select>
+            </div>
+          </div>
         </div>
         <!-- mijloc: DAB (optiunile apar doar cu DAB activ; depanarea separata, jos) -->
         <div class="feature-stack">
@@ -1415,6 +1432,17 @@ async function loadCurrentConfig() {
   antEl.checked = currentConfig.antenna?.enabled === true
   document.getElementById('antName0').value = currentConfig.antenna?.names?.[0] || 'ANT 1'
   document.getElementById('antName1').value = currentConfig.antenna?.names?.[1] || 'ANT 2'
+  const antBandEl = document.getElementById('antByBand')
+  antBandEl.checked = currentConfig.antenna?.byBand?.enabled === true
+  document.getElementById('antBandDab').value = String(currentConfig.antenna?.byBand?.dab === 1 ? 1 : 0)
+  document.getElementById('antBandFm').value = String(currentConfig.antenna?.byBand?.fm === 0 ? 0 : 1)
+  const syncAntBand = () => {
+    document.getElementById('antBandWrap').style.display = antEl.checked ? '' : 'none'
+    document.getElementById('antBandGrid').style.display = antEl.checked && antBandEl.checked ? '' : 'none'
+  }
+  syncAntBand()
+  antEl.addEventListener('change', syncAntBand)
+  antBandEl.addEventListener('change', syncAntBand)
   antEl.addEventListener('change', async function() {
     await fetch('/setup/antenna', {
       method: 'POST',
@@ -1598,7 +1626,8 @@ async function saveConfig() {
     },
     scan: { autoScanOnStart: document.getElementById('autoScanEnabled').checked },
     leds: { enabled: document.getElementById('ledsEnabled').checked },
-    antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'] },
+    antenna: { enabled: document.getElementById('antennaEnabled').checked, names: [document.getElementById('antName0').value || 'ANT 1', document.getElementById('antName1').value || 'ANT 2'],
+      byBand: { enabled: document.getElementById('antByBand').checked, dab: parseInt(document.getElementById('antBandDab').value) || 0, fm: parseInt(document.getElementById('antBandFm').value) || 0 } },
     motDebug: { enabled: document.getElementById('motDebugEnabled').checked }, epgRaw: { enabled: document.getElementById('epgRawEnabled').checked }, serialLog: { enabled: document.getElementById('serialLogEnabled').checked }, epgAuto: { enabled: document.getElementById('epgAutoEnabled').checked }, radiodns: { enabled: document.getElementById('radiodnsEnabled').checked }, hdDiag: { enabled: document.getElementById('hdDiagEnabled').checked, mode: parseInt(document.getElementById('hdDiagMode').value) || 1 }, hdMap: { enabled: document.getElementById('hdMapEnabled').checked, saveRaw: document.getElementById('hdMapRaw').checked },\n    dab: { enabled: document.getElementById('dabEnabled').checked, softMute: document.getElementById('dabSoftMute').checked, comfortNoise: document.getElementById('dabComfortNoise').checked },\n    fm: { enabled: document.getElementById('fmEnabled').checked, hd: { enabled: document.getElementById('hdEnabled').checked, a2dThreshold: parseInt(document.getElementById('hdA2d').value) || 50 }, seek: { rssiThreshold: parseInt(document.getElementById('fmSeekRssi').value) || 17, snrThreshold: parseInt(document.getElementById('fmSeekSnr').value) || 3 }, agcThreshold: parseInt(document.getElementById('fmAgcThr').value) || 0, blendOffset: parseInt(document.getElementById('fmBlend').value) || 0, highcutOffset: parseInt(document.getElementById('fmHighcut').value) || 0 },\n    rds: { region: document.getElementById('rdsRegion').value === 'rbds' ? 'rbds' : 'rds' },\n    ui: { theme: document.getElementById('uiTheme').value, skin: (document.getElementById('uiSkin')?.value || 'modern'), lang: document.getElementById('uiLang').value },
 	location:  { lat: parseFloat(document.getElementById('locLat').value) || 0, lon: parseFloat(document.getElementById('locLon').value) || 0 },
     auth:      currentConfig.auth      || {},
@@ -1979,9 +2008,9 @@ function registerSetup(app) {
   app.post('/setup/antenna', requireAuth, express.json(), (req, res) => {
     try {
       const cfg = readConfig()
-      cfg.antenna = { enabled: !!req.body.enabled, current: cfg.antenna?.current || 0, names: cfg.antenna?.names || ['ANT 1', 'ANT 2'] }
+      cfg.antenna = { ...(cfg.antenna || {}), enabled: !!req.body.enabled, current: cfg.antenna?.current || 0, names: cfg.antenna?.names || ['ANT 1', 'ANT 2'] }
       saveConfig(cfg)
-      broadcast({ type: 'antennaEnabled', data: !!req.body.enabled })
+      broadcast({ type: 'antennaEnabled', data: !!req.body.enabled && !require('./antenna').byBand(cfg) })
       res.json({ ok: true })
     } catch(e) {
       res.status(500).json({ error: e.message })
@@ -2294,6 +2323,18 @@ function registerSetup(app) {
           require('./websocket').broadcast({ type: 'deemph', data: de })
         } catch(e) {}
       }
+      // Antenna by band: the input of the current band at once; the selector of the main page shows / hides
+      try {
+        const A = require('./antenna'), cfgA = readConfig()
+        const { state } = require('./state')
+        const { broadcast } = require('./websocket')
+        if (A.byBand(cfgA)) {
+          const ant = A.inputFor(cfgA, state.mode === 'fm' ? 'fm' : 'dab')
+          const p = require('./serial').getPort()
+          if (p && p.isOpen && !state.scanning && !state.dabWatch?.running) { p.write(`Z=${ant}\n`); state.antenna = ant; broadcast({ type: 'antenna', data: ant }) }
+        }
+        broadcast({ type: 'antennaEnabled', data: cfgA.antenna?.enabled === true && !A.byBand(cfgA) })
+      } catch(e) {}
       // Aplica LEDS imediat fara restart
       try {
         const { getPort } = require('./serial')

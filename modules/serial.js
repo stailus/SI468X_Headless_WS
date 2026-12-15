@@ -506,7 +506,7 @@ function initSerial() {
         // FM: mode, led, antena, debug, deemph, seek thresholds, (hd), tune
         seq.push('MODE=fm')
         seq.push(`LEDS=${ledsEnabled}`)
-        if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
+        if (config.antenna?.enabled) seq.push(`Z=${require('./antenna').inputFor(config, 'fm')}`)
         seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
         seq.push(`DEEMPH=${getDeemph()}`)   // salvata sau implicita regiunii (RBDS = 75us)
         const seekCfg = config.fm?.seek
@@ -528,7 +528,7 @@ function initSerial() {
         // DAB: mode, led, antena, debug, tune (SERVICE se restaureaza la $L)
         seq.push('MODE=dab')
         seq.push(`LEDS=${ledsEnabled}`)
-        if (config.antenna?.enabled) seq.push(`Z=${config.antenna?.current || 0}`)
+        if (config.antenna?.enabled) seq.push(`Z=${require('./antenna').inputFor(config, 'dab')}`)
         seq.push(`DEBUG=${config.motDebug?.enabled ? 1 : 0}`)
         // soft mute / comfort noise DAB din setup (FW porneste cu ele oprite)
         if (require('./fmtuning').dabAcfValue(config)) seq.push(require('./fmtuning').dabAcfCmd(config))

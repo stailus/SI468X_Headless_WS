@@ -257,6 +257,16 @@ function performModeSwitch(mode) {
     if (state.fmFreq) saveLastState({ fmFreq: state.fmFreq })
     startDab()
   }
+  // antenna by band (setup): the input of the new band, before the tune that follows
+  try {
+    const cfgA = readConfig()
+    if (require('./antenna').byBand(cfgA)) {
+      const ant = require('./antenna').inputFor(cfgA, mode)
+      setTimeout(() => { if (port && port.isOpen) port.write(`Z=${ant}\n`) }, 250)
+      state.antenna = ant
+      broadcast({ type: 'antenna', data: ant })
+    }
+  } catch (e) {}
   state.mode = mode
   saveLastState({ mode }) // persista modul nou (la restart porneste corect)
   broadcast({ type: 'mode', data: mode })
@@ -696,7 +706,8 @@ function makeDataHandler({ ws, ip, isAdmin, req, clientId }) {
 
       if (msg.type === 'setAntenna') {
         const ant = parseInt(msg.antenna)
-        if (ant === 0 || ant === 1) {
+        // antenna by band (setup): the server chooses, not the page
+        if ((ant === 0 || ant === 1) && !require('./antenna').byBand(readConfig())) {
           info(`setAntenna: ${ant} from (${ip})`)
           port.write(`Z=${ant}\n`)
           state.antenna = ant
@@ -871,7 +882,7 @@ function initWebSocket(server) {
       uiLang:          cfg.ui?.lang || "en",
       shortNames:      cfg.shortNames?.enabled === true,
       scanResults:     getScanResultsCompact(),
-      antennaEnabled:  cfg.antenna?.enabled === true,
+      antennaEnabled:  cfg.antenna?.enabled === true && !require('./antenna').byBand(cfg),
       antenna:         cfg.antenna?.current || 0,
       antennaNames:    cfg.antenna?.names || ['ANT 1', 'ANT 2'],
       motDebugEnabled: cfg.motDebug?.enabled === true,
