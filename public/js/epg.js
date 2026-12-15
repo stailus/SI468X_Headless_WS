@@ -89,6 +89,7 @@ const css = `
   gap:6px;
   flex:1 1 0;
   min-width:0;
+  min-height:40px;   /* the height of the day buttons, before they are there */
   overflow-x:auto;
   scrollbar-width:thin;
 }
@@ -378,7 +379,7 @@ html #epgDateNav .epg-date-btn {
   display:flex;
   align-items:center;
   justify-content:center;
-  height:200px;
+  height:min(62vh, 560px);   /* about the size of the grid that follows: the window does not jump when it arrives */
   font-family:var(--font-display);
   font-size:11px;
   letter-spacing:3px;
@@ -710,6 +711,8 @@ async function loadEpg(date) {
     const scroll  = document.getElementById('epgScrollArea');
     const nowLine = document.getElementById('epgNowLine');
 
+    // while another day loads the window keeps the height it has
+    if (scroll.style.display !== 'none' && scroll.offsetHeight) loading.style.height = (scroll.offsetHeight + axis.offsetHeight) + 'px';
     loading.style.display = 'flex';
     empty.style.display   = 'none';
     axis.style.display    = 'none';
