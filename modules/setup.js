@@ -844,21 +844,21 @@ const setupHTML = `<!DOCTYPE html>
               <input type="text" id="antName1" value="ANT 2" maxlength="16">
             </div>
           </div>
-          <div class="toggle-wrap" id="antBandWrap" style="margin:12px 0 8px;" title="Each band on its own input: the server switches the antenna with the mode and the selector in the main page is hidden.">
+          <div class="toggle-wrap" id="antBandWrap" style="margin:12px 0 8px;" title="Each mode on its own antenna: the server switches the antenna with the mode and the selector in the main page is hidden.">
             <label class="toggle">
               <input type="checkbox" id="antByBand">
               <span class="toggle-slider"></span>
             </label>
-            <span>Antenna by band</span>
+            <span>Antenna by mode</span>
           </div>
           <div class="ant-name-grid" id="antBandGrid">
             <div>
               <label>DAB</label>
-              <select id="antBandDab"><option value="0">Input A (1)</option><option value="1">Input B (2)</option></select>
+              <select id="antBandDab"><option value="0">ANT 1</option><option value="1">ANT 2</option></select>
             </div>
             <div>
               <label>FM / HD Radio</label>
-              <select id="antBandFm"><option value="0">Input A (1)</option><option value="1">Input B (2)</option></select>
+              <select id="antBandFm"><option value="0">ANT 1</option><option value="1">ANT 2</option></select>
             </div>
           </div>
         </div>
@@ -1440,6 +1440,14 @@ async function loadCurrentConfig() {
     document.getElementById('antBandWrap').style.display = antEl.checked ? '' : 'none'
     document.getElementById('antBandGrid').style.display = antEl.checked && antBandEl.checked ? '' : 'none'
   }
+  // the two lists show the names given above, as they are typed
+  const syncAntNames = () => {
+    const n = [document.getElementById('antName0').value.trim() || 'ANT 1', document.getElementById('antName1').value.trim() || 'ANT 2']
+    for (const id of ['antBandDab', 'antBandFm']) [...document.getElementById(id).options].forEach((o, i) => { o.textContent = n[i] })
+  }
+  syncAntNames()
+  document.getElementById('antName0').addEventListener('input', syncAntNames)
+  document.getElementById('antName1').addEventListener('input', syncAntNames)
   syncAntBand()
   antEl.addEventListener('change', syncAntBand)
   antBandEl.addEventListener('change', syncAntBand)
@@ -2323,7 +2331,7 @@ function registerSetup(app) {
           require('./websocket').broadcast({ type: 'deemph', data: de })
         } catch(e) {}
       }
-      // Antenna by band: the input of the current band at once; the selector of the main page shows / hides
+      // Antenna by mode: the antenna of the current mode at once; the selector of the main page shows / hides
       try {
         const A = require('./antenna'), cfgA = readConfig()
         const { state } = require('./state')

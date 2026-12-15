@@ -1,5 +1,5 @@
 // Antenna switch of the board: which input goes with a band.
-// Setup -> "Antenna by band": DAB on one input, FM / HD Radio on the other, switched by the
+// Setup -> "Antenna by mode": DAB on one input, FM / HD Radio on the other, switched by the
 // server with the mode; the selector in the main page is then hidden and its command ignored.
 'use strict'
 

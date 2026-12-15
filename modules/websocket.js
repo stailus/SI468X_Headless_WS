@@ -257,7 +257,7 @@ function performModeSwitch(mode) {
     if (state.fmFreq) saveLastState({ fmFreq: state.fmFreq })
     startDab()
   }
-  // antenna by band (setup): the input of the new band, before the tune that follows
+  // antenna by mode (setup): the antenna of the new mode, before the tune that follows
   try {
     const cfgA = readConfig()
     if (require('./antenna').byBand(cfgA)) {
@@ -706,7 +706,7 @@ function makeDataHandler({ ws, ip, isAdmin, req, clientId }) {
 
       if (msg.type === 'setAntenna') {
         const ant = parseInt(msg.antenna)
-        // antenna by band (setup): the server chooses, not the page
+        // antenna by mode (setup): the server chooses, not the page
         if ((ant === 0 || ant === 1) && !require('./antenna').byBand(readConfig())) {
           info(`setAntenna: ${ant} from (${ip})`)
           port.write(`Z=${ant}\n`)
