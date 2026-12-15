@@ -6,7 +6,11 @@
 - Board watchdog: a board that still sends data but no longer takes commands is noticed within a few minutes (a warning in the log says since when) and is asked to restart; needs firmware from 15/12/2026 on, with older firmware the warning says to unplug the board.
 - The serial port is opened again by itself after it closes (board restarted, USB cable pulled and put back) or when the board was not there at start; before, the server had to be restarted.
 
+### Changed
+- EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
+
 ### Fixed
+- EPG window: the day buttons were round or oval depending on how their text wrapped; they are all the same now (weekday above the day), share the row evenly and scroll when there are many days.
 - DAB → FM: the PS and radiotext of the station heard last time on FM showed for a moment, until the tune; they are cleared at the switch.
 
 ## 2.4.0 — 15/12/2026

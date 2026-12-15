@@ -9,6 +9,28 @@ const { info } = require('./logger')
 
 const EPG_DIR = path.resolve('./data/epg')
 
+// local day of the server as YYYYMMDD (off = days from today)
+function dayStr(off = 0) {
+    const d = new Date(); d.setDate(d.getDate() + off)
+    const p2 = n => String(n).padStart(2, '0')
+    return `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`
+}
+
+// Programme files of the days gone by are deleted: nobody looks at what has been on.
+// Yesterday's stay one more day (a programme can run past midnight); the page does not list them.
+function purgeOldEpg() {
+    try {
+        if (!fs.existsSync(EPG_DIR)) return
+        const keep = dayStr(-1)
+        let n = 0
+        for (const f of fs.readdirSync(EPG_DIR)) {
+            if (!/^\d{8}_.*_PI\.xml$/.test(f) || f.slice(0, 8) >= keep) continue
+            try { fs.unlinkSync(path.join(EPG_DIR, f)); n++ } catch (e) {}
+        }
+        if (n) info(`EPG: ${n} programme files of past days deleted`)
+    } catch (e) {}
+}
+
 // ── Parse un fisier XML EPG → array de programe ──────────────────────────────
 function parseEpgXml(xmlStr) {
     const doc = new DOMParser().parseFromString(xmlStr, 'text/xml')
@@ -62,6 +84,9 @@ function parseDuration(str) {
 
 // ── Endpoint GET /api/epg ────────────────────────────────────────────────────
 function registerEpg(app) {
+    purgeOldEpg()
+    setInterval(purgeOldEpg, 60 * 60 * 1000).unref()
+
     app.get('/api/epg', (req, res) => {
         const eid = (req.query.ensemble || state.ensemble || '').toLowerCase().replace(/[^a-f0-9]/g, '')
         const dateStr = req.query.date // YYYYMMDD optional
@@ -148,7 +173,8 @@ function registerEpg(app) {
         const files = fs.readdirSync(EPG_DIR).filter(f =>
             f.endsWith('_PI.xml') && eid && f.includes(eid)
         )
-        const dates = [...new Set(files.map(f => f.split('_')[0]))].sort()
+        const today = dayStr()
+        const dates = [...new Set(files.map(f => f.split('_')[0]))].filter(d => d >= today).sort()   // not the days gone by
         res.json(dates)
     })
 }

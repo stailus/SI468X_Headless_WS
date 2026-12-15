@@ -75,7 +75,7 @@ const css = `
   font-weight:700;
   letter-spacing:3px;
   color:var(--accent,#00d2ff);
-  flex:1;
+  flex:0 1 auto;
 }
 #epgEnsembleName {
   font-family:var(--font-display);
@@ -85,9 +85,28 @@ const css = `
 }
 #epgDateNav {
   display:flex;
-  align-items:center;
+  align-items:stretch;
   gap:6px;
+  flex:1 1 0;
+  min-width:0;
+  overflow-x:auto;
+  scrollbar-width:thin;
 }
+#epgDateNav > :first-child { margin-left:auto; }
+/* all the day buttons the same: two lines (weekday / day), equal widths; many days share the row, then scroll */
+html #epgDateNav .epg-date-btn {
+  flex:1 0 68px;
+  max-width:96px;
+  box-sizing:border-box;
+  padding:4px 6px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  line-height:1.2;
+  white-space:nowrap;
+}
+.epg-date-btn .epg-date-wd { font-size:.85em; opacity:.75; }
 .epg-date-btn {
   font-family:var(--font-display);
   font-size:9px;
@@ -394,6 +413,13 @@ function fmtDate(yyyymmdd) {
     const y = yyyymmdd.slice(0,4), m = yyyymmdd.slice(4,6), d = yyyymmdd.slice(6,8);
     const dt = new Date(`${y}-${m}-${d}`);
     return dt.toLocaleDateString('de-DE', { weekday:'short', day:'numeric', month:'short' });
+}
+
+// weekday and day + month apart, for the two lines of a day button
+function fmtDateParts(yyyymmdd) {
+    if (!yyyymmdd) return { wd: '', dm: '' };
+    const dt = new Date(`${yyyymmdd.slice(0,4)}-${yyyymmdd.slice(4,6)}-${yyyymmdd.slice(6,8)}`);
+    return { wd: dt.toLocaleDateString('de-DE', { weekday:'short' }), dm: dt.toLocaleDateString('de-DE', { day:'numeric', month:'short' }) };
 }
 
 function parseDurSec(iso) {
@@ -718,10 +744,17 @@ function renderDateNav() {
     availDates.forEach(d => {
         const btn = document.createElement('button');
         btn.className = 'epg-date-btn' + (d === currentDate ? ' active' : '');
-        btn.textContent = fmtDate(d);
+        const p = fmtDateParts(d);
+        btn.innerHTML = '<span class="epg-date-wd"></span><span class="epg-date-dm"></span>';
+        btn.firstChild.textContent = p.wd;
+        btn.lastChild.textContent = p.dm;
+        btn.title = fmtDate(d);
         btn.onclick = () => loadEpg(d);
         nav.appendChild(btn);
     });
+    // many days: the chosen one in view
+    const act = nav.querySelector('.epg-date-btn.active');
+    if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - nav.offsetLeft - (nav.clientWidth - act.offsetWidth) / 2;
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
