@@ -1,6 +1,6 @@
 # Si468X Webserver — History
 
-## Unreleased
+## 2.4.0 — 15/12/2026
 
 ### New
 - Antenna by mode (Setup, under Antenna switch): DAB on one antenna of the board's antenna switch, FM / HD Radio on the other. The server switches the antenna with the mode and the antenna selector of the main page is hidden.
