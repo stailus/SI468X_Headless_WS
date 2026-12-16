@@ -170,7 +170,7 @@
       if (loaded.has(p.name)) continue
       loaded.add(p.name)
       const s = document.createElement('script')
-      s.src = '/plugins/' + p.name + '/client.js'
+      s.src = '/plugins/' + p.name + '/client.js' + (p.v ? '?v=' + encodeURIComponent(p.v) : '')   // new address when the plugin changes: no stale copy from a cache
       s.onerror = () => loaded.delete(p.name)
       document.body.appendChild(s)
     }

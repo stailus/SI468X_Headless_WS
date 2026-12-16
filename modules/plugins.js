@@ -163,7 +163,14 @@ function load(app, express) {
   app.get('/plugins/list', (req, res) => {
     const admin = isValidSession(req)
     res.set('Cache-Control', 'no-store').json({ admin, plugins: [...plugins.values()].filter(p => p.loaded && p.client && (admin || p.manifest.access === 'all'))
-      .map(p => ({ name: p.name, title: p.manifest.title, access: p.manifest.access, panel: p.manifest.panel })) })
+      // v: the version and the time of the file, put in the address of client.js by the page. A proxy
+      // in front (Cloudflare keeps .js in the browser for hours, whatever Cache-Control says) would
+      // otherwise go on serving the old client.js after a plugin is updated.
+      .map(p => {
+        let v = String(p.manifest.version || '')
+        try { v += '-' + Math.round(fs.statSync(path.join(p.dir, 'client.js')).mtimeMs / 1000).toString(36) } catch (e) {}
+        return { name: p.name, title: p.manifest.title, access: p.manifest.access, panel: p.manifest.panel, v }
+      }) })
   })
 
   // Setup -> Plugins
@@ -208,7 +215,7 @@ function load(app, express) {
 // the main page: the plugin bar, which loads the client.js of the plugins the visitor may see
 function inject(html) {
   if (!clients.length) return html
-  return html.replace('</body>', '<script src="/js/plugins-ui.js?v=20261213"></script>\n</body>')
+  return html.replace('</body>', '<script src="/js/plugins-ui.js?v=20261216-stamp"></script>\n</body>')
 }
 
 // the Setup page: the Plugins card (filled by public/js/setup-plugins.js), before "Connected Clients"
