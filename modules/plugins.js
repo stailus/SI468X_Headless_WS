@@ -106,6 +106,13 @@ function makeApi(p, app, express, requireAdmin, isValidSession) {
           serviceName: svc ? svc.name : null,
           services: (state.servicesList || []).map(s => ({ id: s.id, name: s.name })) }
       },
+      // what the last DAB scan found: the multiplexes with their services (for a list of stations)
+      scan() {
+        const { state } = require('./state')
+        return (state.scanResults || []).filter(r => r && r.lock !== false && (r.services || []).length).map(r => ({
+          ch: r.ch, channel: r.name || '', ensemble: r.ensemble || '', ensembleId: r.ensembleId || '',
+          services: (r.services || []).filter(s => s && s.name).map(s => ({ id: String(s.id), sid: s.sid || null, name: s.name })) }))
+      },
       // the same commands a page sends ({ type: 'setFmFreq', freq: 99800 } ...), with the same checks
       command: msg => { try { return require('./websocket').pluginCommand(msg) } catch (e) { warn(`[${p.name}] command: ${e.message}`); return false } },
       // every message the webserver sends to the pages (fmFreq, mode, activeService, ...); returns "off"

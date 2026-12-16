@@ -87,6 +87,7 @@ module.exports = api => {
 | `onSettings(fn)` | `fn(settings)` after a save in Setup |
 | `store.read(file, default)`, `store.write(file, object)` | JSON files in `data/plugins/<name>/` |
 | `tuner.state()` | what is tuned: `mode`, `fmFreq` (kHz), `fmPS`, `hdProgram`, `channel`, `ensemble`, `service`, `serviceName`, `services` |
+| `tuner.scan()` | what the last DAB scan found: `[{ ch, channel, ensemble, ensembleId, services: [{ id, sid, name }] }]` |
 | `tuner.command(msg)` | a command, as the page sends it (below) |
 | `tuner.on(fn)` | `fn(msg)` for every message the webserver sends to the pages; returns a function that stops it |
 | `audio.onPcm(fn)` | `fn(buffer)` with the decoded sound (`audio.format`: 48 kHz, stereo, 16 bit, little endian); returns a function that stops it |
@@ -99,6 +100,7 @@ Commands (`tuner.command`), checked exactly as when a page sends them:
 | `{ type: 'setFmFreq', freq: 99800 }` | kHz, 87500 to 108000 |
 | `{ type: 'startFmSeek', direction: 1 }` | `1` up, `-1` down |
 | `{ type: 'setService', id: '3' }` | a service of the list (`tuner.state().services`) |
+| `{ type: 'setTune', channel: 12 }` | a DAB channel by its index (`ch` of `tuner.scan()`); for a service of another multiplex send `setTune`, then about 3 s later `setService` with `id`, `sid` and `name` |
 | `{ type: 'setHDProgram', program: 1 }` | HD Radio program, 0 = HD1 |
 
 Messages (`tuner.on`) worth knowing: `mode`, `fmFreq`, `fmPS`, `fmRT`, `activeService`,
