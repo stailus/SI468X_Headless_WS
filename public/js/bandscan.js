@@ -62,14 +62,17 @@ function setFmBandscanBusy(busy) {
   if (st && busy) st.textContent = t('scanning_band')
 }
 
-// Varful scalei automate, tinut pe loc cat timp maximul se misca putin. Punctul frecventei
-// curente se actualizeaza live ($S); cand el e maximul din banda, fara asta tot graficul
-// s-ar rescala odata cu fiecare dB al lui.
-let _fmTopSrc = null, _fmTop = 0
+// Varful scalei automate, tinut pe loc cat timp maximul se misca. Punctul frecventei curente se
+// actualizeaza live ($S); cand el e maximul din banda (post puternic), fara asta tot graficul s-ar
+// rescala odata cu el, adica ar pulsa. Varful e rotunjit in sus la 5 dB, urca imediat si coboara
+// abia dupa ce maximul a stat mai jos 30 s fara intrerupere.
+let _fmTopSrc = null, _fmTop = 0, _fmLowSince = 0
 function fmSpecTop(d, max) {
-  if (d !== _fmTopSrc) { _fmTopSrc = d; _fmTop = max }   // scan nou
-  else if (max > _fmTop) _fmTop = max
-  else if (max < _fmTop - 3) _fmTop = max
+  const want = Math.ceil(max / 5) * 5, now = Date.now()
+  if (d !== _fmTopSrc) { _fmTopSrc = d; _fmTop = want; _fmLowSince = 0 }   // scan nou
+  else if (want >= _fmTop) { _fmTop = want; _fmLowSince = 0 }
+  else if (!_fmLowSince) _fmLowSince = now
+  else if (now - _fmLowSince > 30000) { _fmTop = want; _fmLowSince = 0 }
   return _fmTop
 }
 
