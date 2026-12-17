@@ -36,6 +36,27 @@ function signalScale(pts) {
   return { lo, hi, step }
 }
 
+// Linia desenata e netezita: fiecare punct e media lui cu cate doua vecine din fiecare parte, iar
+// punctele sunt unite cu curbe. Citirile brute au un zgomot de cateva zecimi de la una la alta, care
+// marit pe toata inaltimea arata ca un fierastrau. Cifra de langa titlu ramane cea citita, nenetezita.
+function signalSmooth(pts) {
+  const out = new Array(pts.length)
+  for (let i = 0; i < pts.length; i++) {
+    let s = 0, n = 0
+    for (let k = Math.max(0, i - 2); k <= Math.min(pts.length - 1, i + 2); k++) { s += pts[k]; n++ }
+    out[i] = s / n
+  }
+  return out
+}
+function signalPath(pts, X, Y, start) {
+  if (start) ctx.moveTo(X(0), Y(pts[0])); else ctx.lineTo(X(0), Y(pts[0]))
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (X(i) + X(i + 1)) / 2, my = (Y(pts[i]) + Y(pts[i + 1])) / 2
+    ctx.quadraticCurveTo(X(i), Y(pts[i]), mx, my)
+  }
+  ctx.lineTo(X(pts.length - 1), Y(pts[pts.length - 1]))
+}
+
 function drawGraph() {
   const W = sigW
   const H = sigH
@@ -43,7 +64,7 @@ function drawGraph() {
 
   if (signalHistory.length < 2) return
 
-  const pts = signalHistory.slice(-MAX_POINTS)
+  const pts = signalSmooth(signalHistory.slice(-MAX_POINTS))
   const { lo: min, hi: max, step } = signalScale(pts)
   const L = 30                                   // loc pentru valorile din stanga
   const X = i => L + (i / (pts.length - 1)) * (W - L)
@@ -67,7 +88,7 @@ function drawGraph() {
 
   ctx.beginPath()
   ctx.moveTo(L, H)
-  pts.forEach((v, i) => ctx.lineTo(X(i), Y(v)))
+  signalPath(pts, X, Y, false)
   ctx.lineTo(W, H)
   ctx.closePath()
   const grad = ctx.createLinearGradient(0, 0, 0, H)
@@ -77,7 +98,7 @@ function drawGraph() {
   ctx.fill()
 
   ctx.beginPath()
-  pts.forEach((v, i) => { i === 0 ? ctx.moveTo(X(i), Y(v)) : ctx.lineTo(X(i), Y(v)) })
+  signalPath(pts, X, Y, true)
   ctx.strokeStyle = themeColor('--accent', '#00d2ff')
   ctx.lineWidth = 1.5
   ctx.stroke()
