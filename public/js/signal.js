@@ -13,6 +13,21 @@ function resizeCanvas() {
 resizeCanvas()
 window.addEventListener('resize', resizeCanvas)
 
+// Scala verticala se strange singura pe ce se vede in fereastra (minimul si maximul ultimelor puncte),
+// ca variatiile mici sa se vada; plaja minima e de 3 dB, altfel zgomotul de cateva zecimi ar umple
+// tot graficul. Marginile stau pe pasi de 0,5 dB, sa nu tremure la fiecare punct nou. Valorile
+// liniilor de reper sunt scrise in stanga.
+function signalScale(pts) {
+  let lo = Infinity, hi = -Infinity
+  for (const v of pts) { if (v < lo) lo = v; if (v > hi) hi = v }
+  lo = Math.floor((lo - 0.25) * 2) / 2
+  hi = Math.ceil((hi + 0.25) * 2) / 2
+  if (hi - lo < 3) { const mid = Math.round((lo + hi)) / 2; lo = mid - 1.5; hi = mid + 1.5 }
+  const span = hi - lo
+  const step = span <= 4 ? 1 : span <= 10 ? 2 : span <= 25 ? 5 : span <= 50 ? 10 : 20
+  return { lo, hi, step }
+}
+
 function drawGraph() {
   const W = canvas.width
   const H = canvas.height
@@ -20,16 +35,31 @@ function drawGraph() {
 
   if (signalHistory.length < 2) return
 
-  const min = 0, max = 80
   const pts = signalHistory.slice(-MAX_POINTS)
+  const { lo: min, hi: max, step } = signalScale(pts)
+  const L = 30                                   // loc pentru valorile din stanga
+  const X = i => L + (i / (pts.length - 1)) * (W - L)
+  const Y = v => H - ((v - min) / (max - min)) * H
+
+  // liniile de reper si valorile lor
+  ctx.font = '10px sans-serif'
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 1
+  for (let g = Math.ceil(min / step) * step; g <= max + 1e-9; g += step) {
+    const y = Math.round(Y(g)) + 0.5
+    if (y < 6 || y > H - 6) continue             // eticheta n-ar incapea intreaga
+    ctx.strokeStyle = 'rgba(128,128,128,0.18)'
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W, y); ctx.stroke()
+    ctx.fillStyle = themeColor('--text-dim', '#8a93a0')
+    ctx.globalAlpha = 0.7
+    ctx.fillText(String(g), L - 5, y)
+    ctx.globalAlpha = 1
+  }
 
   ctx.beginPath()
-  ctx.moveTo(0, H)
-  pts.forEach((v, i) => {
-    const x = (i / (pts.length - 1)) * W
-    const y = H - ((v - min) / (max - min)) * H
-    i === 0 ? ctx.lineTo(x, y) : ctx.lineTo(x, y)
-  })
+  ctx.moveTo(L, H)
+  pts.forEach((v, i) => ctx.lineTo(X(i), Y(v)))
   ctx.lineTo(W, H)
   ctx.closePath()
   const grad = ctx.createLinearGradient(0, 0, 0, H)
@@ -39,11 +69,7 @@ function drawGraph() {
   ctx.fill()
 
   ctx.beginPath()
-  pts.forEach((v, i) => {
-    const x = (i / (pts.length - 1)) * W
-    const y = H - ((v - min) / (max - min)) * H
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)
-  })
+  pts.forEach((v, i) => { i === 0 ? ctx.moveTo(X(i), Y(v)) : ctx.lineTo(X(i), Y(v)) })
   ctx.strokeStyle = themeColor('--accent', '#00d2ff')
   ctx.lineWidth = 1.5
   ctx.stroke()

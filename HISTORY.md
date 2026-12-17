@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- Signal strength graph: the vertical scale follows what is in the window (at least 3 dB, on 0.5 dB steps) with the values written on the left, instead of a fixed 0 to 80 dBµV on which a change of 1 dB could not be seen.
 - Plugins: `api.tuner.scan()` gives a plugin what the last DAB scan found (multiplexes and their services).
 - Board watchdog: a board that still sends data but no longer takes commands is noticed within a few minutes (a warning in the log says since when) and is asked to restart; needs firmware from 15/12/2026 on, with older firmware the warning says to unplug the board.
 - The serial port is opened again by itself after it closes (board restarted, USB cable pulled and put back) or when the board was not there at start; before, the server had to be restarted.
