@@ -6,9 +6,17 @@ const canvas = document.getElementById('signalCanvas')
 const ctx = canvas.getContext('2d')
 const signalHistory = []
 const MAX_POINTS = 200
+// Panza are atatea puncte cate are pe ecran (inaltimea vine din CSS: 70 sau 86 px, inmultita cu
+// densitatea ecranului). Cu inaltimea fixa de 70 desenul era intins de browser si cifrele ieseau deformate.
+let sigW = 0, sigH = 70
 function resizeCanvas() {
-  canvas.width = canvas.offsetWidth
-  canvas.height = 70
+  const dpr = window.devicePixelRatio || 1
+  sigW = canvas.offsetWidth
+  sigH = canvas.offsetHeight || 70
+  canvas.width = Math.round(sigW * dpr)
+  canvas.height = Math.round(sigH * dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (typeof drawGraph === 'function' && signalHistory.length > 1) drawGraph()
 }
 resizeCanvas()
 window.addEventListener('resize', resizeCanvas)
@@ -29,8 +37,8 @@ function signalScale(pts) {
 }
 
 function drawGraph() {
-  const W = canvas.width
-  const H = canvas.height
+  const W = sigW
+  const H = sigH
   ctx.clearRect(0, 0, W, H)
 
   if (signalHistory.length < 2) return
