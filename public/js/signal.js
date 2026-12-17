@@ -22,17 +22,17 @@ resizeCanvas()
 window.addEventListener('resize', resizeCanvas)
 
 // Scala verticala se strange singura pe ce se vede in fereastra (minimul si maximul ultimelor puncte),
-// ca variatiile mici sa se vada; plaja minima e de 3 dB, altfel zgomotul de cateva zecimi ar umple
-// tot graficul. Marginile stau pe pasi de 0,5 dB, sa nu tremure la fiecare punct nou. Valorile
-// liniilor de reper sunt scrise in stanga.
+// ca variatiile mici sa se vada. Marginile stau pe linii de reper intregi (din 1 in 1 dB la plaje mici,
+// apoi 2, 5, 10, 20), cu cel putin 3 pasi intre ele: liniile si cifrele raman pe loc cat timp semnalul
+// nu iese din ele, iar zgomotul de cateva zecimi nu umple tot graficul.
 function signalScale(pts) {
   let lo = Infinity, hi = -Infinity
   for (const v of pts) { if (v < lo) lo = v; if (v > hi) hi = v }
-  lo = Math.floor((lo - 0.25) * 2) / 2
-  hi = Math.ceil((hi + 0.25) * 2) / 2
-  if (hi - lo < 3) { const mid = Math.round((lo + hi)) / 2; lo = mid - 1.5; hi = mid + 1.5 }
-  const span = hi - lo
-  const step = span <= 4 ? 1 : span <= 10 ? 2 : span <= 25 ? 5 : span <= 50 ? 10 : 20
+  const dLo = lo, dHi = hi, raw = hi - lo
+  const step = raw <= 5 ? 1 : raw <= 12 ? 2 : raw <= 30 ? 5 : raw <= 60 ? 10 : 20
+  lo = Math.floor(lo / step) * step
+  hi = Math.ceil(hi / step) * step
+  while (hi - lo < 3 * step) { if (dLo - lo < hi - dHi) lo -= step; else hi += step }   // pasul in plus, in partea cu mai putin loc
   return { lo, hi, step }
 }
 
@@ -47,16 +47,16 @@ function drawGraph() {
   const { lo: min, hi: max, step } = signalScale(pts)
   const L = 30                                   // loc pentru valorile din stanga
   const X = i => L + (i / (pts.length - 1)) * (W - L)
-  const Y = v => H - ((v - min) / (max - min)) * H
+  const PAD = 8                                  // sus si jos, ca liniile de la margini sa incapa cu cifra lor
+  const Y = v => PAD + (1 - (v - min) / (max - min)) * (H - 2 * PAD)
 
   // liniile de reper si valorile lor
   ctx.font = '10px sans-serif'
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
   ctx.lineWidth = 1
-  for (let g = Math.ceil(min / step) * step; g <= max + 1e-9; g += step) {
+  for (let g = min; g <= max + 1e-9; g += step) {
     const y = Math.round(Y(g)) + 0.5
-    if (y < 6 || y > H - 6) continue             // eticheta n-ar incapea intreaga
     ctx.strokeStyle = 'rgba(128,128,128,0.18)'
     ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W, y); ctx.stroke()
     ctx.fillStyle = themeColor('--text-dim', '#8a93a0')
