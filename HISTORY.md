@@ -11,6 +11,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- FM logos: reading the transmitter list (after every start, at the first logo) kept the whole server still for 2-3 s on a slow machine: sound, pages and Bluetooth stopped. The list is now read in small pieces, and downloaded and prepared in a separate thread (`modules/fmlogo-db.js`).
 - Plugins: after a plugin was updated the page could go on using its old `client.js` for hours when the server is behind a proxy that keeps `.js` files (Cloudflare); the address now carries the version and the time of the file.
 - EPG window: the day buttons were round or oval depending on how their text wrapped; they are all the same now (weekday above the day), share the row evenly and scroll when there are many days. The window also keeps its size while the programme loads (it opened small and then jumped).
 - DAB → FM: the PS and radiotext of the station heard last time on FM showed for a moment, until the tune; they are cleared at the switch.

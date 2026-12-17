@@ -16,7 +16,8 @@ const LOGO_DIR = path.join(DATA_DIR, 'fm-logos')
 const LOGO_BASE = 'http://mqtt.e-pmc.ro/logos'
 const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000
 const MAX_RANGE_KM = 1500
-const DB_VER = 3                          // 2: + nume locatie (l); 3: + toate statiile (si fara PI), id amplasament (s), polarizare (p)
+const DB_VER = 4                          // 2: + nume locatie (l); 3: + toate statiile (si fara PI), id amplasament (s), polarizare (p);
+                                          // 4: fisierul are o statie pe linie (se incarca pe bucati, fara sa tina serverul pe loc)
 const NEG_TTL_MS = 6 * 3600 * 1000        // "nu exista logo" se retine 6 ore
 
 let index = null        // "freq|PI" -> [{ f, pi, ps, e, n, i, la, lo }]
@@ -37,64 +38,78 @@ function haversine(lat1, lon1, lat2, lon2) {
 }
 
 let siteIndex = null   // id amplasament -> [statii]
-function buildIndex(list) {
-  index = new Map()
-  siteIndex = new Map()
-  for (const s of list) {
-    const sk = s.s || `${s.la},${s.lo}`
-    if (!siteIndex.has(sk)) siteIndex.set(sk, [])
-    siteIndex.get(sk).push(s)
-    if (!s.pi) continue
-    const k = `${s.f}|${s.pi}`
-    if (!index.has(k)) index.set(k, [])
-    index.get(k).push(s)
-  }
+function addStation(ix, sx, s) {
+  const sk = s.s || `${s.la},${s.lo}`
+  if (!sx.has(sk)) sx.set(sk, [])
+  sx.get(sk).push(s)
+  if (!s.pi) return
+  const k = `${s.f}|${s.pi}`
+  if (!ix.has(k)) ix.set(k, [])
+  ix.get(k).push(s)
 }
 
 function needsRefresh(lat, lon) {
   return Date.now() - dbTs > SEVEN_DAYS_MS || haversine(lat, lon, dbLat, dbLon) > MAX_RANGE_KM
 }
 
-function loadCache() {
+// Baza e mare (zeci de mii de emitatoare). Tot ce e greu se face in afara firului principal sau pe
+// bucati, ca serverul sa nu stea pe loc (sunetul si paginile trec prin acelasi fir):
+//   - descarcarea, filtrarea si scrierea fisierului: intr-un fir separat (fmlogo-db.js)
+//   - incarcarea fisierului: cate 500 de linii, cu pauza intre ele
+const tick = () => new Promise(r => setImmediate(r))
+function dbWorker(data) {
+  return new Promise((resolve, reject) => {
+    const { Worker } = require('worker_threads')
+    const w = new Worker(path.join(__dirname, 'fmlogo-db.js'), { workerData: { file: DB_FILE, dir: DATA_DIR, ver: DB_VER, maxKm: MAX_RANGE_KM, ...data } })
+    w.once('message', m => m && m.error ? reject(new Error(m.error)) : resolve(m))
+    w.once('error', reject)
+    w.once('exit', code => { if (code) reject(new Error('fmlogo-db: cod ' + code)) })
+  })
+}
+
+async function loadCache() {
   try {
-    const j = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
-    dbLat = j.lat; dbLon = j.lon; dbTs = j.v === DB_VER ? (j.ts || 0) : 0   // format vechi -> redescarca
-    buildIndex(j.stations || [])
-    return true
+    let txt = await fs.promises.readFile(DB_FILE, 'utf8')
+    if (txt.slice(0, 200).includes('"stations"')) {          // format vechi (un singur JSON): il rescrie firul separat
+      txt = null
+      await dbWorker({ mode: 'convert' })
+      txt = await fs.promises.readFile(DB_FILE, 'utf8')
+    }
+    const nl = txt.indexOf('\n')
+    const head = JSON.parse(nl < 0 ? txt : txt.slice(0, nl))
+    if (head.v !== DB_VER) return false
+    const ix = new Map(), sx = new Map()
+    let pos = nl + 1, n = 0
+    while (nl >= 0 && pos < txt.length) {
+      for (let k = 0; k < 500 && pos < txt.length; k++) {
+        let e = txt.indexOf('\n', pos); if (e < 0) e = txt.length
+        if (e > pos) { addStation(ix, sx, JSON.parse(txt.slice(pos, e))); n++ }
+        pos = e + 1
+      }
+      await tick()
+    }
+    index = ix; siteIndex = sx
+    dbLat = head.lat; dbLon = head.lon; dbTs = head.ts || 0
+    return n
   } catch (e) { return false }
 }
 
 async function download(lat, lon) {
   info(`[FMLOGO] Download baza fmdx pentru ${lat},${lon}`)
-  const res = await fetch(`https://maps.fmdx.org/api?qth=${lat},${lon}`, { signal: AbortSignal.timeout(90000) })
-  if (!res.ok) throw new Error('HTTP ' + res.status)
-  const j = await res.json()
-  const out = []
-  for (const [locId, loc] of Object.entries(j.locations || {})) {
-    if (!loc || !loc.itu || loc.lat == null || loc.lon == null) continue
-    if (haversine(lat, lon, loc.lat, loc.lon) > MAX_RANGE_KM) continue
-    for (const s of loc.stations || []) {
-      if (!s || s.inactive) continue
-      const f = Number(s.freq)
-      if (!(f >= 87.5 && f <= 108)) continue
-      const pi = String(s.pi || '').toUpperCase().trim()   // poate lipsi (ex. intrari -HD)
-      out.push({ f, pi, ps: s.ps || '', e: Number(s.erp) || 0, n: s.station || '', i: loc.itu, la: loc.lat, lo: loc.lon,
-                 l: loc.name || loc.location || loc.city || '', s: locId, p: s.pol || '' })
-    }
-  }
-  dbLat = lat; dbLon = lon; dbTs = Date.now()
-  buildIndex(out)
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-  fs.writeFileSync(DB_FILE, JSON.stringify({ v: DB_VER, lat, lon, ts: dbTs, stations: out }))
-  info(`[FMLOGO] Baza fmdx: ${out.length} emitatoare FM, ${index.size} chei, ${siteIndex.size} amplasamente`)
+  await dbWorker({ mode: 'download', lat, lon, url: `https://maps.fmdx.org/api?qth=${lat},${lon}` })
+  const n = await loadCache()
+  if (n === false) throw new Error('fisierul bazei nu s-a putut citi')
+  info(`[FMLOGO] Baza fmdx: ${n} emitatoare FM, ${index.size} chei, ${siteIndex.size} amplasamente`)
 }
 
 async function ensureDb(lat, lon) {
   if (index && !needsRefresh(lat, lon)) return true
-  if (!index) loadCache()
-  if (index && !needsRefresh(lat, lon)) return true
   if (!dbPromise) {
-    dbPromise = download(lat, lon)
+    dbPromise = (async () => {
+      if (!index) await loadCache()
+      if (index && !needsRefresh(lat, lon)) return
+      await download(lat, lon)
+    })()
       .catch(e => warn(`[FMLOGO] Download baza fmdx esuat: ${e.message}`))
       .finally(() => { dbPromise = null })
   }
