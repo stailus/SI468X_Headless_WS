@@ -908,6 +908,6 @@ if (require.main===module) {
             const prefix = isExtra ? 'logos/extra/' : 'logos/';
             console.log(`  ${prefix}${filename}  (${bearer}) ${size}`);
         }
-        console.log(`\nExtrase ${logos.length} logo-uri in ${logoDir}/`);
+        console.log(`\nExtracted ${logos.length} logos to ${logoDir}/`);
     }
 }

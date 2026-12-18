@@ -63,7 +63,7 @@ function dbWorker(data) {
     const w = new Worker(path.join(__dirname, 'fmlogo-db.js'), { workerData: { file: DB_FILE, dir: DATA_DIR, ver: DB_VER, maxKm: MAX_RANGE_KM, ...data } })
     w.once('message', m => m && m.error ? reject(new Error(m.error)) : resolve(m))
     w.once('error', reject)
-    w.once('exit', code => { if (code) reject(new Error('fmlogo-db: cod ' + code)) })
+    w.once('exit', code => { if (code) reject(new Error('fmlogo-db: exit code ' + code)) })
   })
 }
 
@@ -95,11 +95,11 @@ async function loadCache() {
 }
 
 async function download(lat, lon) {
-  info(`[FMLOGO] Download baza fmdx pentru ${lat},${lon}`)
+  info(`[FMLOGO] downloading the fmdx transmitter list for ${lat},${lon}`)
   await dbWorker({ mode: 'download', lat, lon, url: `https://maps.fmdx.org/api?qth=${lat},${lon}` })
   const n = await loadCache()
-  if (n === false) throw new Error('fisierul bazei nu s-a putut citi')
-  info(`[FMLOGO] Baza fmdx: ${n} emitatoare FM, ${index.size} chei, ${siteIndex.size} amplasamente`)
+  if (n === false) throw new Error('the transmitter list file could not be read')
+  info(`[FMLOGO] fmdx transmitter list: ${n} FM transmitters, ${index.size} keys, ${siteIndex.size} sites`)
 }
 
 async function ensureDb(lat, lon) {
@@ -110,7 +110,7 @@ async function ensureDb(lat, lon) {
       if (index && !needsRefresh(lat, lon)) return
       await download(lat, lon)
     })()
-      .catch(e => warn(`[FMLOGO] Download baza fmdx esuat: ${e.message}`))
+      .catch(e => warn(`[FMLOGO] fmdx transmitter list download failed: ${e.message}`))
       .finally(() => { dbPromise = null })
   }
   await dbPromise
@@ -176,22 +176,22 @@ async function fetchLogo(itu, pi, station) {
       return file
     } catch (e) { /* urmatorul URL */ }
   }
-  info(`[FMLOGO] Fara logo pt ${pi} (${itu} ${station}), incercat: ${urls.join(' ')}`)
+  info(`[FMLOGO] no logo for ${pi} (${itu} ${station}), tried: ${urls.join(' ')}`)
   return null
 }
 
 async function resolveLogo(freqKhz, pi) {
   const cfg = readCfg()
   const lat = Number(cfg.location?.lat), lon = Number(cfg.location?.lon)
-  if (!lat && !lon) throw new Error('fara locatie')    // nu se retine ca negativ
-  if (!(await ensureDb(lat, lon))) throw new Error('baza fmdx indisponibila')
+  if (!lat && !lon) throw new Error('no location set')    // nu se retine ca negativ
+  if (!(await ensureDb(lat, lon))) throw new Error('fmdx transmitter list not available')
   const ps = Number(state.fmFreq) === freqKhz ? (state.fmPS || '') : ''
   let m = lookup(freqKhz, pi, ps, lat, lon)
   if (!m) {
     // PI-ul nu e in baza fmdx (ex. PI nestandard) -> incearca direct {ITU local}/{PI}
     const itu = localItu(lat, lon)
     if (!itu) return null
-    info(`[FMLOGO] PI ${pi} @${freqKhz} negasit in fmdx -> incerc ${itu}/${pi}`)
+    info(`[FMLOGO] PI ${pi} @${freqKhz} not found in fmdx -> trying ${itu}/${pi}`)
     m = { i: itu, n: '' }
   }
   for (const ext of ['svg', 'png']) {                 // deja in cache pe disc?
