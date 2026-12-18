@@ -744,7 +744,10 @@ function handleMessage(msg) {
         document.getElementById('chipDls')?.classList.add('active')
       }
       if (msg.dlPlus) renderDlPlus(msg.dlPlus)
-      if (msg.signal) updateSignal(msg.signal)
+      // In starea trimisa la conectare vin ambele niveluri: cel DAB si ultimul de pe FM (ramas de cand s-a
+      // ascultat FM). In graficul de semnal intra doar cel al modului curent; celalalt ar fi un punct strain
+      // (ex. 11 dBuV de pe FM in mijlocul unei linii DAB de 34), vizibil acum ca scala e stransa.
+      if (msg.signal) { const n = signalHistory.length; updateSignal(msg.signal); if (msg.mode === 'fm') signalHistory.length = n }
       if (msg.serviceInfo) renderServiceInfo(msg.serviceInfo)
       if (msg.scanResults?.length) {
         scanResults = msg.scanResults
@@ -810,7 +813,7 @@ function handleMessage(msg) {
 	  // activeaza butonul More RDS Info daca avem PI valid
 	  const moreRdsBtn = document.getElementById('moreRdsBtn')
 	  if (moreRdsBtn) moreRdsBtn.disabled = !msg.fmPI
-      if (msg.fmSignal !== undefined) updateFmSignal({ SIGNAL: msg.fmSignal, SNR: msg.fmSNR })
+      if (msg.fmSignal !== undefined) { const n = signalHistory.length; updateFmSignal({ SIGNAL: msg.fmSignal, SNR: msg.fmSNR }); if (msg.mode !== 'fm') signalHistory.length = n }
       if (msg.hdStations) fmHdStations = msg.hdStations
       if (msg.fmBandscan) { fmBandscanData = msg.fmBandscan; drawFmSpectrum() }
       if (msg.fmAF)   updateFmAF(msg.fmAF)

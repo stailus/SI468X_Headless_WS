@@ -12,6 +12,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- Signal strength graph: after a page reload on DAB the line began with a dip. The state sent at connection carries the last FM level too, and it went into the graph as a point of its own. Only the level of the current mode goes in now.
 - Log messages of the FM logo lookup were in Romanian; they are in English now, like the rest of the log.
 - EPG: for the current day a station sends only what is still to come, and saving that over the full day received a day or two before wiped the morning from the guide. The programmes that begin before the first one of the new file are now kept from the file already saved.
 - FM band graph (skins with an automatic scale): tuned to a strong station, the whole graph pulsed up and down with that station's level whenever it moved by more than 3 dB. The top of the scale now sits on 5 dB steps, goes up at once and comes down only after 30 s.
