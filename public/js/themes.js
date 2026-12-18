@@ -397,6 +397,21 @@ function adminChanged(admin) {
   adminTellServer(!!admin)
   document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: !!admin } }))
 }
+// the buttons of the Admin box are icons of one size (the texts had different widths in every language);
+// what a button does is in its tooltip and aria-label
+const ADMIN_ICONS = {
+  login:  '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  locked: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  open:   '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.8"/>'
+}
+function adminIcon(btn, icon, label) {
+  btn.classList.add('sp-admin-ibtn')
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ADMIN_ICONS[icon]}</svg>`
+  btn.title = label
+  btn.setAttribute('aria-label', label)
+}
+
 async function buildAdminBox(box, tt) {
   let admin = false
   try { admin = !!(await (await fetch('/setup/whoami', { cache: 'no-store' })).json()).admin } catch (e) {}
@@ -414,7 +429,7 @@ async function buildAdminBox(box, tt) {
     const out = document.createElement('button')
     out.type = 'button'
     out.className = 'sp-admin-btn'
-    out.textContent = tt('set_logout', 'Log out')
+    adminIcon(out, 'logout', tt('set_logout', 'Log out'))
     out.onclick = async () => {
       try { await fetch('/setup/logout', { method: 'POST' }) } catch (e) {}
       adminChanged(false)
@@ -434,7 +449,8 @@ async function buildAdminBox(box, tt) {
       const on = !!window.controlLocked
       ltxt.textContent = on ? tt('set_lock_on', 'Locked: visitors cannot change the reception') : tt('set_lock_off', 'Visitors can control the receiver')
       ltxt.classList.toggle('on', on)
-      lbtn.textContent = on ? tt('set_unlock', 'Unlock') : tt('set_lock', 'Lock')
+      adminIcon(lbtn, on ? 'locked' : 'open', on ? tt('set_unlock', 'Unlock') : tt('set_lock', 'Lock'))
+      lbtn.classList.toggle('on', on)
     }
     lbtn.onclick = async () => {
       lbtn.disabled = true
@@ -461,7 +477,7 @@ async function buildAdminBox(box, tt) {
   const go = document.createElement('button')
   go.type = 'submit'
   go.className = 'sp-admin-btn'
-  go.textContent = tt('set_login', 'Log in')
+  adminIcon(go, 'login', tt('set_login', 'Log in'))
   const err = document.createElement('div')
   err.className = 'sp-admin-err'
   form.appendChild(pw); form.appendChild(go)
