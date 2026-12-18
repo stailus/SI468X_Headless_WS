@@ -1113,6 +1113,10 @@ svg.vol-icon.muted, svg.vol-icon.muted:hover { color: #e53935; }
 }
 #settingsPanel .sp-admin-btn:hover { background: rgba(var(--accent-rgb, 0,210,255), 0.12); }
 #settingsPanel .sp-admin-btn:disabled { opacity: .5; cursor: default; }
+#settingsPanel .sp-admin-lock { flex: 1; font-size: 12px; color: var(--text-dim, #9aa3ad); line-height: 1.3; }
+#settingsPanel .sp-admin-lock.on { color: var(--warn, #f0b429); }
+/* control lock: padlock next to the settings gear, for everyone, while the admin holds the receiver */
+#lockBadge { display: inline-flex; align-items: center; justify-content: center; margin-right: 10px; color: var(--warn, #f0b429); vertical-align: middle; cursor: default; }
 #settingsPanel .sp-admin-ok { flex: 1; font-size: 13px; color: var(--text, #e6edf3); }
 #settingsPanel .sp-admin-err { min-height: 0; font-size: 12px; color: var(--warn, #ffab40); }
 #settingsPanel .sp-setup {

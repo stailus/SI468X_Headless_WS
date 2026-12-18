@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- Control lock: a logged-in admin can lock the receiver from the Settings panel of the main page (Admin box). While it is on, visitors listen and see everything but cannot change the reception (mode, channel, frequency, service, HD program, seek, scan, antenna, EPG download); a padlock shows in the header. It stays on, also over a restart, until an admin turns it off. Plugins: `api.tuner.locked()`.
 - Signal strength graph: the vertical scale follows what is in the window (whole reference lines, at least 3 steps, held in place while the signal fits) with the values written on the left; new readings come in from the right and the line goes on at another station (the step shows; the scale follows once the old level has left the window), instead of a fixed 0 to 80 dBµV on which a change of 1 dB could not be seen.
 - Plugins: `api.tuner.scan()` gives a plugin what the last DAB scan found (multiplexes and their services).
 - Board watchdog: a board that still sends data but no longer takes commands is noticed within a few minutes (a warning in the log says since when) and is asked to restart; needs firmware from 15/12/2026 on, with older firmware the warning says to unplug the board.

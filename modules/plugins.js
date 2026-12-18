@@ -106,6 +106,8 @@ function makeApi(p, app, express, requireAdmin, isValidSession) {
           serviceName: svc ? svc.name : null,
           services: (state.servicesList || []).map(s => ({ id: s.id, name: s.name })) }
       },
+      // the admin locked the receiver (modules/lock.js): a plugin open to everyone should not tune then
+      locked() { return require('./lock').isLocked() },
       // what the last DAB scan found: the multiplexes with their services, as the page lists them (also those without signal now)
       scan() {
         const { state } = require('./state')

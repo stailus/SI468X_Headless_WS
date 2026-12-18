@@ -786,6 +786,7 @@ function handleMessage(msg) {
       if (typeof capSetFreqInfoCache === 'function') capSetFreqInfoCache(msg.freqInfoCache || null)
       // FM fullState
       if (msg.mode) setMode(msg.mode)
+      if (typeof setControlLock === 'function') setControlLock(!!msg.controlLock)
       if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); drawFmSpectrum(); if (typeof hdMapIndRefresh === 'function') hdMapIndRefresh() }
       if (msg.fmPI)   { const el = document.getElementById('fmPI'); if (el) { el.dataset.pi = msg.fmPI; updateFmdxLink() } const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = msg.fmPI; setFmFallbackArtwork(); if (typeof fmFavNoteName === 'function') fmFavNoteName() }
       if (msg.fmPI) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
@@ -1143,6 +1144,10 @@ function handleMessage(msg) {
 
     case 'dabWatch':
       showDabWatch(msg.data)
+      break
+
+    case 'controlLock':
+      if (typeof setControlLock === 'function') setControlLock(!!msg.data, msg.refused)
       break
 
     case 'scanBusy':

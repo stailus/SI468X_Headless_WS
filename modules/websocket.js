@@ -457,12 +457,26 @@ function retryPendingService() { if (pendingService) executePendingService(false
 
 // Comenzile de pe WebSocket-ul de date. La nivel de modul, ca sa le poata trimite si un plugin
 // (pluginCommand), prin exact aceleasi verificari ca o pagina.
-function makeDataHandler({ ws, ip, isAdmin, req, clientId }) {
+function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, req, clientId }) {
+    // admin: from the session cookie when the connection was opened, or told later by the page with a
+    // one-time token (login / logout in the page's Settings panel, see modules/lock.js)
+    let isAdmin = adminAtConnect
+    const lock = require('./lock')
+    const lockRefused = type => { ws.send(JSON.stringify({ type: 'controlLock', data: true, refused: type })) }
     return raw => {
       touchClient(clientId)
       let msg
       try { msg = JSON.parse(raw) } catch(e) { return }
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
+      if (msg.type === 'auth') {
+        isAdmin = msg.token ? lock.takeToken(String(msg.token)) : false
+        ws.send(JSON.stringify({ type: 'controlLock', data: lock.isLocked() }))
+        return
+      }
+      // ===== CONTROL LOCK =====
+      // the admin locked the receiver: visitors listen and watch, they do not change the reception
+      if (lock.isLocked() && !isAdmin && msg.type !== 'setLeds') { lockRefused(msg.type); return }
+
       if (!port) return   // fara port serial nu exista nimic de comandat
 
       // ===== BLOCAJ EPG GRAB =====
@@ -898,6 +912,7 @@ function initWebSocket(server) {
       mode:      state.mode    || 'dab',
       fmFreq:    state.fmFreq  || null,
       fmSignal:  state.fmSignal|| null,
+      controlLock: require('./lock').isLocked(),
       fmSNR:     state.fmSNR   || null,
       fmPI:      state.fmPI    || null,
       fmPS:      state.fmPS    || null,

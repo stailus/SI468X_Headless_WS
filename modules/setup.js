@@ -2269,6 +2269,7 @@ function registerSetup(app) {
 
   // the main page's settings panel: logged in as admin? (log in there with POST /setup/login)
   app.get('/setup/whoami', (req, res) => res.set('Cache-Control', 'no-store').json({ admin: isValidSession(req) }))
+  require('./lock').register(app, express, isValidSession, security.clientIp)   // control lock (modules/lock.js)
   app.post('/setup/logout', (req, res) => {
     const m = (req.headers.cookie || '').match(/setup_session=([a-f0-9]+)/)
     if (m) activeSessions.delete(m[1])

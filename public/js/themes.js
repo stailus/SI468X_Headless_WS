@@ -357,9 +357,44 @@ function toggleSettingsPanel(ev) {
   document.getElementById('settingsBackdrop').classList.add('open')
 }
 
+// ── Control lock (modules/lock.js) ──
+// The admin keeps the receiver on what he listens to: visitors hear and see everything but cannot
+// change the reception. A padlock in the header shows it to everyone; the switch is in the Admin box.
+// the page's data connection was opened before the login: tell it with a one-time token (logout: none)
+async function adminTellServer(admin) {
+  if (typeof wsSend !== 'function') return
+  let token = null
+  if (admin) { try { token = (await (await fetch('/setup/ws-token', { cache: 'no-store' })).json()).token || null } catch (e) {} }
+  wsSend({ type: 'auth', token })
+}
+let _lockToastAt = 0
+function setControlLock(on, refused) {
+  window.controlLocked = !!on
+  let b = document.getElementById('lockBadge')
+  if (!b) {
+    const gear = document.getElementById('setupGearBtn')
+    if (gear && gear.parentNode) {
+      b = document.createElement('span')
+      b.id = 'lockBadge'
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+      gear.parentNode.insertBefore(b, gear)
+    }
+  }
+  if (b) {
+    b.style.display = on ? '' : 'none'
+    b.title = (typeof t === 'function' && t('lock_badge') !== 'lock_badge') ? t('lock_badge') : 'Locked by the administrator'
+  }
+  if (refused && Date.now() - _lockToastAt > 4000 && typeof showToast === 'function') {
+    _lockToastAt = Date.now()
+    showToast((typeof t === 'function' && t('lock_refused') !== 'lock_refused') ? t('lock_refused') : 'Locked by the administrator: only an admin can control the receiver now', 'warn')
+  }
+  document.dispatchEvent(new CustomEvent('lock:change', { detail: { locked: !!on } }))
+}
+
 // admin login in the settings panel: the Setup session (cookie), without leaving the page
 function adminChanged(admin) {
   window.isAdmin = !!admin
+  adminTellServer(!!admin)
   document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: !!admin } }))
 }
 async function buildAdminBox(box, tt) {
@@ -387,6 +422,34 @@ async function buildAdminBox(box, tt) {
     }
     row.appendChild(who); row.appendChild(out)
     box.appendChild(row)
+    // control lock: on / off
+    const lrow = document.createElement('div')
+    lrow.className = 'sp-admin-row'
+    const ltxt = document.createElement('div')
+    ltxt.className = 'sp-admin-lock'
+    const lbtn = document.createElement('button')
+    lbtn.type = 'button'
+    lbtn.className = 'sp-admin-btn'
+    const paint = () => {
+      const on = !!window.controlLocked
+      ltxt.textContent = on ? tt('set_lock_on', 'Locked: visitors cannot change the reception') : tt('set_lock_off', 'Visitors can control the receiver')
+      ltxt.classList.toggle('on', on)
+      lbtn.textContent = on ? tt('set_unlock', 'Unlock') : tt('set_lock', 'Lock')
+    }
+    lbtn.onclick = async () => {
+      lbtn.disabled = true
+      try {
+        const r = await fetch('/setup/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ locked: !window.controlLocked }) })
+        if (r.ok) setControlLock(!!(await r.json()).locked)
+      } catch (e) {}
+      lbtn.disabled = false
+    }
+    if (window._lockPaint) document.removeEventListener('lock:change', window._lockPaint)
+    window._lockPaint = paint
+    document.addEventListener('lock:change', paint)
+    paint()
+    lrow.appendChild(ltxt); lrow.appendChild(lbtn)
+    box.appendChild(lrow)
     return
   }
   const form = document.createElement('form')

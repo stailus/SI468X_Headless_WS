@@ -88,6 +88,7 @@ module.exports = api => {
 | `store.read(file, default)`, `store.write(file, object)` | JSON files in `data/plugins/<name>/` |
 | `tuner.state()` | what is tuned: `mode`, `fmFreq` (kHz), `fmPS`, `hdProgram`, `channel`, `ensemble`, `service`, `serviceName`, `services` |
 | `tuner.scan()` | what the last DAB scan found: `[{ ch, channel, ensemble, ensembleId, services: [{ id, sid, name }] }]` |
+| `tuner.locked()` | `true` while the admin has locked the receiver. `tuner.command()` is not held back by the lock (a plugin acts for the server), so a plugin that lets visitors tune must check this, or `isAdmin(req)`, itself |
 | `tuner.command(msg)` | a command, as the page sends it (below) |
 | `tuner.on(fn)` | `fn(msg)` for every message the webserver sends to the pages; returns a function that stops it |
 | `audio.onPcm(fn)` | `fn(buffer)` with the decoded sound (`audio.format`: 48 kHz, stereo, 16 bit, little endian); returns a function that stops it |
