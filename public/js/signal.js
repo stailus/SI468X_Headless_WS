@@ -35,39 +35,20 @@ function signalScale(pts) {
   while (hi - lo < 3 * step) { if (dLo - lo < hi - dHi) lo -= step; else hi += step }   // pasul in plus, in partea cu mai putin loc
   const want = { lo, hi, step }
   // Scala gasita se tine pe loc cat timp semnalul incape in ea: altfel, la un semnal aflat la mijloc
-  // intre doua linii, pasul adaugat sarea cand sus, cand jos, si tot graficul juca. Se schimba doar
-  // cand semnalul iese din ea, sau dupa 30 s in care una mai stransa ar fi fost de ajuns.
+  // intre doua linii, pasul adaugat sarea cand sus, cand jos, si tot graficul juca. Se schimba cand
+  // semnalul iese din ea, sau dupa 3 s in care una mai stransa ar fi fost de ajuns (ex. dupa alt post,
+  // cand nivelul celui dinainte a iesit prin stanga ferestrei: graficul nu se reia, doar se rescaleaza).
   const cur = _sigScale, now = Date.now()
   if (cur && dLo >= cur.lo && dHi <= cur.hi) {
     if (cur.hi - cur.lo <= want.hi - want.lo) { _sigLooseSince = 0; return cur }
     if (!_sigLooseSince) _sigLooseSince = now
-    if (now - _sigLooseSince < 30000) return cur
+    if (now - _sigLooseSince < 3000) return cur
   }
   _sigLooseSince = 0
   _sigScale = want
   return want
 }
 let _sigScale = null, _sigLooseSince = 0
-
-// La alt post (alt canal DAB, alta frecventa FM, alt mod) graficul porneste de la zero: altfel scala ar
-// cuprinde si nivelul postului dinainte (ex. 20..60 dupa trecerea de la 25 la 55) pana ies punctele
-// vechi din fereastra. Chemata din main.js la mesajele fullState / mode / tune / fmFreq; o reconectare a paginii
-// retrimite aceleasi valori si nu sterge nimic.
-const _sigStation = { mode: null, ch: null, fm: null, key: null }
-function signalGraphStation(what, value) {
-  if (what && typeof what === 'object') {            // starea intreaga (fullState): toate odata
-    for (const k of ['mode', 'ch', 'fm']) if (what[k] != null) _sigStation[k] = String(what[k])
-  } else _sigStation[what] = String(value)
-  if (_sigStation.mode == null) return
-  const key = _sigStation.mode === 'fm' ? 'fm:' + _sigStation.fm : 'dab:' + _sigStation.ch
-  if (key === _sigStation.key) return
-  const first = _sigStation.key == null
-  _sigStation.key = key
-  if (first) return
-  signalHistory.length = 0
-  _sigScale = null; _sigLooseSince = 0
-  ctx.clearRect(0, 0, sigW, sigH)
-}
 
 // Linia desenata e netezita: fiecare punct e media lui cu cate doua vecine din fiecare parte, iar
 // punctele sunt unite cu curbe. Citirile brute au un zgomot de cateva zecimi de la una la alta, care
@@ -100,7 +81,10 @@ function drawGraph() {
   const pts = signalSmooth(signalHistory.slice(-MAX_POINTS))
   const { lo: min, hi: max, step } = signalScale(pts)
   const L = 30                                   // loc pentru valorile din stanga
-  const X = i => L + (i / (pts.length - 1)) * (W - L)
+  // pas fix intre puncte: citirile noi intra prin dreapta si linia curge spre stanga; cat fereastra nu
+  // e plina, partea din stanga ramane goala (nu se mai intind doua-trei puncte pe toata latimea)
+  const DX = (W - L) / (MAX_POINTS - 1)
+  const X = i => W - (pts.length - 1 - i) * DX
   const PAD = 8                                  // sus si jos, ca liniile de la margini sa incapa cu cifra lor
   const Y = v => PAD + (1 - (v - min) / (max - min)) * (H - 2 * PAD)
 
@@ -120,7 +104,7 @@ function drawGraph() {
   }
 
   ctx.beginPath()
-  ctx.moveTo(L, H)
+  ctx.moveTo(X(0), H)
   signalPath(pts, X, Y, false)
   ctx.lineTo(W, H)
   ctx.closePath()
