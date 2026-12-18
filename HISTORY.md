@@ -14,6 +14,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- Modern skin, DAB channel list: the list opened some way below the channel box (at the bottom edge of the panel), as if torn off it. It now opens right under the box.
 - Header buttons (padlock, plugins, settings) are now alike: 32 px squares with the same frame and an 18 px icon; the gear no longer turns on hover. The buttons of the Admin box in Settings are icons of one size.
 - Signal strength graph: after a page reload on DAB the line began with a dip. The state sent at connection carries the last FM level too, and it went into the graph as a point of its own. Only the level of the current mode goes in now.
 - Log messages of the FM logo lookup were in Romanian; they are in English now, like the rest of the log.

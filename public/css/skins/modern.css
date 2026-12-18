@@ -1801,17 +1801,19 @@ html #serviceInfo .svc-info-row > .badge {
 .layout.fm-mode .col-center.fm-only .now-playing-label { display: none; }
 
 /* DAB desktop, frecventa: sagetile de o parte si de alta a canalului mare; click pe canal deschide
-   lista (selectul e transparent peste el), fara textul repetat "12D — 229.072 MHz" */
+   lista (selectul e transparent peste el), fara textul repetat "12D — 229.072 MHz".
+   Randul 3 are inaltimea canalului, cu spatiu egal deasupra si dedesubt: selectul acopera exact
+   canalul, asa ca lista se deschide lipita de el, nu de marginea de jos a panoului */
 @media (min-width: 1001px) {
   .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px;
-    grid-template-rows: auto 1fr; column-gap: 8px; align-items: center; }
+    grid-template-rows: auto 1fr auto 1fr; column-gap: 8px; align-items: center; }
   .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .panel-title { grid-column: 1 / -1; grid-row: 1; align-self: start; }
   .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) > .tune-controls { display: contents; }
-  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { grid-column: 2; grid-row: 2; margin: 0 !important; padding: 6px 0 !important;
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-big { grid-column: 2; grid-row: 3; margin: 0 !important; padding: 6px 0 !important;
     border-radius: 8px; position: relative; }
-  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-prev { grid-column: 1; grid-row: 2; width: 36px; height: 36px; min-width: 0; }
-  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-next { grid-column: 3; grid-row: 2; width: 36px; height: 36px; min-width: 0; }
-  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) #tuneSelect { grid-column: 2; grid-row: 2; align-self: stretch; height: auto !important;
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-prev { grid-column: 1; grid-row: 3; width: 36px; height: 36px; min-width: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) .tune-next { grid-column: 3; grid-row: 3; width: 36px; height: 36px; min-width: 0; }
+  .layout:not(.fm-mode) > .col-left > .panel:nth-child(1) #tuneSelect { grid-column: 2; grid-row: 3; align-self: stretch; height: auto !important;
     width: 100%; opacity: 0; cursor: pointer; z-index: 1; }
   .layout:not(.fm-mode) > .col-left > .panel:nth-child(1):has(#tuneSelect:hover) .tune-big { background: rgba(var(--accent-rgb), 0.08); border-color: var(--accent); }
   .layout:not(.fm-mode) > .col-left > .panel:nth-child(1):has(#tuneSelect:focus-visible) .tune-big { outline: 1px solid var(--accent); }
