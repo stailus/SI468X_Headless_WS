@@ -49,6 +49,26 @@ function signalScale(pts) {
 }
 let _sigScale = null, _sigLooseSince = 0
 
+// La alt post (alt canal DAB, alta frecventa FM, alt mod) graficul porneste de la zero: altfel scala ar
+// cuprinde si nivelul postului dinainte (ex. 20..60 dupa trecerea de la 25 la 55) pana ies punctele
+// vechi din fereastra. Chemata din main.js la mesajele fullState / mode / tune / fmFreq; o reconectare a paginii
+// retrimite aceleasi valori si nu sterge nimic.
+const _sigStation = { mode: null, ch: null, fm: null, key: null }
+function signalGraphStation(what, value) {
+  if (what && typeof what === 'object') {            // starea intreaga (fullState): toate odata
+    for (const k of ['mode', 'ch', 'fm']) if (what[k] != null) _sigStation[k] = String(what[k])
+  } else _sigStation[what] = String(value)
+  if (_sigStation.mode == null) return
+  const key = _sigStation.mode === 'fm' ? 'fm:' + _sigStation.fm : 'dab:' + _sigStation.ch
+  if (key === _sigStation.key) return
+  const first = _sigStation.key == null
+  _sigStation.key = key
+  if (first) return
+  signalHistory.length = 0
+  _sigScale = null; _sigLooseSince = 0
+  ctx.clearRect(0, 0, sigW, sigH)
+}
+
 // Linia desenata e netezita: fiecare punct e media lui cu cate doua vecine din fiecare parte, iar
 // punctele sunt unite cu curbe. Citirile brute au un zgomot de cateva zecimi de la una la alta, care
 // marit pe toata inaltimea arata ca un fierastrau. Cifra de langa titlu ramane cea citita, nenetezita.

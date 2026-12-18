@@ -783,6 +783,7 @@ function handleMessage(msg) {
       if (typeof capSetFreqInfoCache === 'function') capSetFreqInfoCache(msg.freqInfoCache || null)
       // FM fullState
       if (msg.mode) setMode(msg.mode)
+      if (typeof signalGraphStation === 'function') signalGraphStation({ mode: msg.mode, ch: msg.tune, fm: msg.fmFreq ? parseInt(msg.fmFreq) : null })
       if (msg.fmFreq) { fmFreqKHz = parseInt(msg.fmFreq); updateFmFreqDisplay(fmFreqKHz); drawFmSpectrum(); if (typeof hdMapIndRefresh === 'function') hdMapIndRefresh() }
       if (msg.fmPI)   { const el = document.getElementById('fmPI'); if (el) { el.dataset.pi = msg.fmPI; updateFmdxLink() } const piGrid = document.getElementById('fmPIGrid'); if (piGrid) piGrid.textContent = msg.fmPI; setFmFallbackArtwork(); if (typeof fmFavNoteName === 'function') fmFavNoteName() }
       if (msg.fmPI) { lastFmIdentityAt = Date.now(); lastFmIdentityValue = currentFmIdentity() }
@@ -977,6 +978,7 @@ function handleMessage(msg) {
       break
 
     case 'tune':
+      if (typeof signalGraphStation === 'function') signalGraphStation('ch', msg.data)
       const sel = document.getElementById('tuneSelect')
       if (sel) sel.value = String(msg.data)
       updateTuneDisplay(msg.data)
@@ -1159,11 +1161,13 @@ function handleMessage(msg) {
     case 'mode':
       // DAB -> FM: not the PS / radiotext of the station heard last time on FM (they stayed in the page until the tune)
       if (msg.data === 'fm' && currentMode !== 'fm') resetFmRdsUI()
+      if (typeof signalGraphStation === 'function') signalGraphStation('mode', msg.data)
       setMode(msg.data)
       updateEpgBtn()
       break
 
     case 'fmFreq':
+      if (typeof signalGraphStation === 'function') signalGraphStation('fm', parseInt(msg.data))
       fmFreqKHz = parseInt(msg.data)
       updateFmFreqDisplay(fmFreqKHz)
       drawFmSpectrum()
