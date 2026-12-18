@@ -146,7 +146,7 @@ function resetSkin() {
 
 // versiunea CSS-ului de skin: se schimba la fiecare modificare in css/skins/*.css, ca browserele
 // (Safari pe telefon mai ales) sa nu foloseasca varianta veche din cache
-const SKIN_CSS_V = '20261206-epgnow'
+const SKIN_CSS_V = '20261218-hdr'
 
 // Pagina principala (<html data-skin>): scrie <link id="skinCss"> in timpul parsarii, cu skin-ul
 // ales local sau implicitul serverului. Fiind scris in <head>, browserul asteapta CSS-ul inainte
@@ -376,7 +376,7 @@ function setControlLock(on, refused) {
     if (gear && gear.parentNode) {
       b = document.createElement('span')
       b.id = 'lockBadge'
-      b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
       gear.parentNode.insertBefore(b, gear)
     }
   }

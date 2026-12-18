@@ -1239,14 +1239,14 @@ input[disabled] {
 }
 
 /* Buton setari in header */
-#setupGearBtn {
-  margin-left: 12px;
+#setupGearBtn, #plgBtn, #lockBadge {
   border: 1px solid var(--border);
   border-radius: 10px;
   color: var(--muted);
-  transition: color 0.2s, border-color 0.2s, transform 0.4s ease;
+  transition: color 0.2s, border-color 0.2s;
 }
-#setupGearBtn:hover {
+#lockBadge { color: var(--warn, #f0b429); }
+#setupGearBtn:hover, #plgBtn:hover, #plgBtn.open {
   color: var(--accent);
   border-color: var(--accent);
 }

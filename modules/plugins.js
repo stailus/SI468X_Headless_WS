@@ -224,7 +224,7 @@ function load(app, express) {
 // the main page: the plugin bar, which loads the client.js of the plugins the visitor may see
 function inject(html) {
   if (!clients.length) return html
-  return html.replace('</body>', '<script src="/js/plugins-ui.js?v=20261216-stamp"></script>\n</body>')
+  return html.replace('</body>', '<script src="/js/plugins-ui.js?v=20261218-hdr"></script>\n</body>')
 }
 
 // the Setup page: the Plugins card (filled by public/js/setup-plugins.js), before "Connected Clients"

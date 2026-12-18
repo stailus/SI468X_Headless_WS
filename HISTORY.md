@@ -13,6 +13,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- Header buttons (padlock, plugins, settings) are now alike: 32 px squares with the same frame and an 18 px icon; the gear no longer turns on hover. The buttons of the Admin box in Settings are icons of one size.
 - Signal strength graph: after a page reload on DAB the line began with a dip. The state sent at connection carries the last FM level too, and it went into the graph as a point of its own. Only the level of the current mode goes in now.
 - Log messages of the FM logo lookup were in Romanian; they are in English now, like the rest of the log.
 - EPG: for the current day a station sends only what is still to come, and saving that over the full day received a day or two before wiped the morning from the guide. The programmes that begin before the first one of the new file are now kept from the file already saved.

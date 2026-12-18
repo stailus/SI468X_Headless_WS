@@ -11,10 +11,7 @@
   let list = [], btn = null, back = null, side = null, win = null, openState = false, current = null, statT = null
 
   const css = `
-  #plgBtn { display:inline-flex; align-items:center; justify-content:center; margin-left:10px; padding:4px 8px; cursor:pointer;
-    border:1px solid var(--border-strong, rgba(255,255,255,.12)); border-radius:8px; background:transparent; color:var(--text-dim, #9aa3ad); line-height:1; }
-  #plgBtn:hover, #plgBtn.open { border-color:rgba(var(--accent-rgb, 88,219,171), .6); color:var(--accent, #58dbab); }
-  #plgBtn svg { width:18px; height:18px; display:block; }
+  /* the header button itself (size, frame, colours) is styled with the gear and the padlock: css/base.css + skin */
   #plgBack { position:fixed; inset:0; z-index:9998; background:rgba(0,0,0,.45); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
     opacity:0; pointer-events:none; transition:opacity .2s; }
   #plgBack.open { opacity:1; pointer-events:auto; }
