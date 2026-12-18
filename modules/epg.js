@@ -141,33 +141,6 @@ function registerEpg(app) {
             }
         }
 
-        // Fisierul unei zile nu incepe la miezul noptii, ci la granita de zi a postului (ex. 06:00):
-        // emisiunile incepute inainte de ea stau in fisierul zilei dinainte. Fara ele, dimineata apar
-        // goluri la posturile a caror emisiune a inceput mai devreme. Din fisierele zilei dinainte se
-        // iau deci, pentru fiecare serviciu, emisiunile care se intind peste inceputul grilei si
-        // incep inaintea primei emisiuni a zilei (nimic in plus in stanga grilei, nimic dublat).
-        try {
-            const starts = Object.values(services).flatMap(s => s.programmes.map(p => new Date(p.startTime).getTime()))
-            if (starts.length) {
-                const gridStart = Math.min(...starts)
-                const dd = new Date(Number(today.slice(0, 4)), Number(today.slice(4, 6)) - 1, Number(today.slice(6, 8)) - 1)
-                const prev = `${dd.getFullYear()}${p2(dd.getMonth() + 1)}${p2(dd.getDate())}`
-                for (const file of files) {
-                    const parts = file.split('_')
-                    if (parts[0] !== prev || !parts[1] || !parts[1].includes(eid)) continue
-                    const xml = fs.readFileSync(path.join(EPG_DIR, file), 'utf8')
-                    const m = xml.match(/<serviceScope[^>]*\bid="dab:[^."]+\.[^."]+\.([^."]+)\./i)
-                    const svc = m && services[m[1].toUpperCase()]
-                    if (!svc || !svc.programmes.length) continue
-                    const first = Math.min(...svc.programmes.map(p => new Date(p.startTime).getTime()))
-                    for (const p of parseEpgXml(xml)) {
-                        const ps = new Date(p.startTime).getTime(), pe = new Date(p.endTime).getTime()
-                        if (pe > gridStart && ps < first) svc.programmes.push(p)
-                    }
-                }
-            }
-        } catch (e) { console.error('[EPG] previous day:', e.message) }
-
         // Ordoneaza serviciile dupa SID
         const sortedServices = Object.values(services).sort((a, b) =>
             a.sid.localeCompare(b.sid)

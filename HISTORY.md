@@ -12,7 +12,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
-- EPG: a day showed only the programmes of that day's files, and a station's day does not start at midnight, so the programmes that began before its day boundary (in the file of the day before) were missing and the morning had gaps. They are now taken from the previous day's files.
+- EPG: for the current day a station sends only what is still to come, and saving that over the full day received a day or two before wiped the morning from the guide. The programmes that begin before the first one of the new file are now kept from the file already saved.
 - FM band graph (skins with an automatic scale): tuned to a strong station, the whole graph pulsed up and down with that station's level whenever it moved by more than 3 dB. The top of the scale now sits on 5 dB steps, goes up at once and comes down only after 30 s.
 - FM logos: reading the transmitter list (after every start, at the first logo) kept the whole server still for 2-3 s on a slow machine: sound, pages and Bluetooth stopped. The list is now read in small pieces, and downloaded and prepared in a separate thread (`modules/fmlogo-db.js`).
 - Plugins: after a plugin was updated the page could go on using its old `client.js` for hours when the server is behind a proxy that keeps `.js` files (Cloudflare); the address now carries the version and the time of the file.

@@ -500,6 +500,26 @@ function parseEpgPackets(buffer) {
     return results.sort((a,b)=>a.filename.localeCompare(b.filename));
 }
 
+// ── Pastrarea emisiunilor trecute ──
+// Pentru ziua in curs postul transmite doar ce urmeaza (ex. dimineata la 9 fisierul zilei incepe de la
+// 9 sau 10), desi cu o zi-doua inainte trimisese ziua intreaga. Salvat peste cel vechi, fisierul scurtat
+// ar sterge dimineata din ghid. Din fisierul pe care il aveam se pastreaza deci emisiunile care incep
+// inaintea primei emisiuni din cel nou; restul e cel nou (programul de acum incolo poate fi schimbat de post).
+function keepEarlierProgrammes(oldXml, newXml) {
+    try {
+        const blocks = s => s.match(/[ \t]*<programme\b[\s\S]*?<\/programme>[ \t]*\r?\n?/g) || [];
+        const start = b => { const m = b.match(/<time\b[^>]*\btime="([^"]+)"/); const t = m ? new Date(m[1]).getTime() : NaN; return t; };
+        const fresh = blocks(newXml);
+        if (!fresh.length) return newXml;
+        const first = Math.min(...fresh.map(start).filter(t => !isNaN(t)));
+        if (!isFinite(first)) return newXml;
+        const kept = blocks(oldXml).filter(b => start(b) < first).sort((a, b) => start(a) - start(b));
+        if (!kept.length) return newXml;
+        const at = newXml.indexOf(fresh[0]);
+        return newXml.slice(0, at) + kept.map(b => /\n$/.test(b) ? b : b + '\n').join('') + newXml.slice(at);
+    } catch (e) { return newXml; }
+}
+
 // ── Logo extraction ──────────────────────────────────────────────────────────
 
 // PNG sau JPEG (standardul permite ambele; ex. MPBNL trimite logo-urile ca .jpg).
@@ -860,7 +880,7 @@ function parseEpgPacketsFull(buffer, ensembleInfo = {}) {
     return { xmlFiles, logos };
 }
 
-module.exports = { parseEpgPackets, parseEpgPacketsFull, imageSize };
+module.exports = { parseEpgPackets, parseEpgPacketsFull, imageSize, keepEarlierProgrammes };
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (require.main===module) {

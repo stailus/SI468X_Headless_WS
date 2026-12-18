@@ -1807,7 +1807,11 @@ function stopEpgGrab() {
       const epgDir = path2.resolve('./data/epg')
       fs2.mkdirSync(epgDir, { recursive: true })
       for (const { filename, xml } of xmlFiles) {
-        fs2.writeFileSync(path2.join(epgDir, filename), xml, 'utf8')
+        const file = path2.join(epgDir, filename)
+        // ziua in curs vine fara emisiunile deja trecute: se pastreaza din fisierul pe care il aveam
+        let out = xml
+        try { if (fs2.existsSync(file)) out = require('./epg-parser').keepEarlierProgrammes(fs2.readFileSync(file, 'utf8'), xml) } catch (e) {}
+        fs2.writeFileSync(file, out, 'utf8')
       }
       // Salveaza logo-uri
       const logoDir = path2.resolve('./data/epg/logos')
