@@ -113,5 +113,16 @@
   "set_color": "Couleur",
   "set_language": "Langue",
   "set_server_default": "Par défaut du serveur",
-  "set_open_setup": "Configuration (admin)"
+  "set_open_setup": "Configuration (admin)",
+  "set_admin": "Admin",
+  "set_admin_in": "Connecté",
+  "set_login": "Connexion",
+  "set_logout": "Déconnexion",
+  "set_password": "Mot de passe",
+  "set_lock": "Verrouiller",
+  "set_unlock": "Déverrouiller",
+  "set_lock_on": "Verrouillé : les visiteurs ne peuvent pas changer la réception",
+  "set_lock_off": "Les visiteurs peuvent contrôler le récepteur",
+  "lock_badge": "Verrouillé par l'administrateur",
+  "lock_refused": "Verrouillé par l'administrateur : seul un admin peut contrôler le récepteur pour le moment"
 }

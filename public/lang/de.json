@@ -113,5 +113,16 @@
   "set_color": "Farbe",
   "set_language": "Sprache",
   "set_server_default": "Server-Standard",
-  "set_open_setup": "Setup (Admin)"
+  "set_open_setup": "Setup (Admin)",
+  "set_admin": "Admin",
+  "set_admin_in": "Angemeldet",
+  "set_login": "Anmelden",
+  "set_logout": "Abmelden",
+  "set_password": "Passwort",
+  "set_lock": "Sperren",
+  "set_unlock": "Entsperren",
+  "set_lock_on": "Gesperrt: Besucher können den Empfang nicht ändern",
+  "set_lock_off": "Besucher können den Empfänger steuern",
+  "lock_badge": "Vom Administrator gesperrt",
+  "lock_refused": "Vom Administrator gesperrt: Nur ein Admin kann den Empfänger jetzt steuern"
 }

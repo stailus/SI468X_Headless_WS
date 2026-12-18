@@ -113,5 +113,16 @@
   "set_color": "Farve",
   "set_language": "Sprog",
   "set_server_default": "Serverstandard",
-  "set_open_setup": "Opsætning (admin)"
+  "set_open_setup": "Opsætning (admin)",
+  "set_admin": "Admin",
+  "set_admin_in": "Logget ind",
+  "set_login": "Log ind",
+  "set_logout": "Log ud",
+  "set_password": "Adgangskode",
+  "set_lock": "Lås",
+  "set_unlock": "Lås op",
+  "set_lock_on": "Låst: besøgende kan ikke ændre modtagelsen",
+  "set_lock_off": "Besøgende kan styre modtageren",
+  "lock_badge": "Låst af administratoren",
+  "lock_refused": "Låst af administratoren: kun en admin kan styre modtageren nu"
 }

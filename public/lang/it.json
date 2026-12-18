@@ -113,5 +113,16 @@
   "set_color": "Colore",
   "set_language": "Lingua",
   "set_server_default": "Predefinito del server",
-  "set_open_setup": "Configurazione (admin)"
+  "set_open_setup": "Configurazione (admin)",
+  "set_admin": "Admin",
+  "set_admin_in": "Accesso effettuato",
+  "set_login": "Accedi",
+  "set_logout": "Esci",
+  "set_password": "Password",
+  "set_lock": "Blocca",
+  "set_unlock": "Sblocca",
+  "set_lock_on": "Bloccato: i visitatori non possono cambiare la ricezione",
+  "set_lock_off": "I visitatori possono controllare il ricevitore",
+  "lock_badge": "Bloccato dall'amministratore",
+  "lock_refused": "Bloccato dall'amministratore: ora solo un admin può controllare il ricevitore"
 }

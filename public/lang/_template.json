@@ -113,5 +113,16 @@
   "set_color": "",
   "set_language": "",
   "set_server_default": "",
-  "set_open_setup": ""
+  "set_open_setup": "",
+  "set_admin": "",
+  "set_admin_in": "",
+  "set_login": "",
+  "set_logout": "",
+  "set_password": "",
+  "set_lock": "",
+  "set_unlock": "",
+  "set_lock_on": "",
+  "set_lock_off": "",
+  "lock_badge": "",
+  "lock_refused": ""
 }
