@@ -33,8 +33,21 @@ function signalScale(pts) {
   lo = Math.floor(lo / step) * step
   hi = Math.ceil(hi / step) * step
   while (hi - lo < 3 * step) { if (dLo - lo < hi - dHi) lo -= step; else hi += step }   // pasul in plus, in partea cu mai putin loc
-  return { lo, hi, step }
+  const want = { lo, hi, step }
+  // Scala gasita se tine pe loc cat timp semnalul incape in ea: altfel, la un semnal aflat la mijloc
+  // intre doua linii, pasul adaugat sarea cand sus, cand jos, si tot graficul juca. Se schimba doar
+  // cand semnalul iese din ea, sau dupa 30 s in care una mai stransa ar fi fost de ajuns.
+  const cur = _sigScale, now = Date.now()
+  if (cur && dLo >= cur.lo && dHi <= cur.hi) {
+    if (cur.hi - cur.lo <= want.hi - want.lo) { _sigLooseSince = 0; return cur }
+    if (!_sigLooseSince) _sigLooseSince = now
+    if (now - _sigLooseSince < 30000) return cur
+  }
+  _sigLooseSince = 0
+  _sigScale = want
+  return want
 }
+let _sigScale = null, _sigLooseSince = 0
 
 // Linia desenata e netezita: fiecare punct e media lui cu cate doua vecine din fiecare parte, iar
 // punctele sunt unite cu curbe. Citirile brute au un zgomot de cateva zecimi de la una la alta, care
