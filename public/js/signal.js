@@ -6,30 +6,89 @@ const canvas = document.getElementById('signalCanvas')
 const ctx = canvas.getContext('2d')
 const signalHistory = []
 const MAX_POINTS = 200
+// Panza are atatea puncte cate are pe ecran (inaltimea vine din CSS: 70 sau 86 px, inmultita cu
+// densitatea ecranului). Cu inaltimea fixa de 70 desenul era intins de browser si cifrele ieseau deformate.
+let sigW = 0, sigH = 70
 function resizeCanvas() {
-  canvas.width = canvas.offsetWidth
-  canvas.height = 70
+  const dpr = window.devicePixelRatio || 1
+  sigW = canvas.offsetWidth
+  sigH = canvas.offsetHeight || 70
+  canvas.width = Math.round(sigW * dpr)
+  canvas.height = Math.round(sigH * dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (typeof drawGraph === 'function' && signalHistory.length > 1) drawGraph()
 }
 resizeCanvas()
 window.addEventListener('resize', resizeCanvas)
 
+// Scala verticala se strange singura pe ce se vede in fereastra (minimul si maximul ultimelor puncte),
+// ca variatiile mici sa se vada. Marginile stau pe linii de reper intregi (din 1 in 1 dB la plaje mici,
+// apoi 2, 5, 10, 20), cu cel putin 3 pasi intre ele: liniile si cifrele raman pe loc cat timp semnalul
+// nu iese din ele, iar zgomotul de cateva zecimi nu umple tot graficul.
+function signalScale(pts) {
+  let lo = Infinity, hi = -Infinity
+  for (const v of pts) { if (v < lo) lo = v; if (v > hi) hi = v }
+  const dLo = lo, dHi = hi, raw = hi - lo
+  const step = raw <= 5 ? 1 : raw <= 12 ? 2 : raw <= 30 ? 5 : raw <= 60 ? 10 : 20
+  lo = Math.floor(lo / step) * step
+  hi = Math.ceil(hi / step) * step
+  while (hi - lo < 3 * step) { if (dLo - lo < hi - dHi) lo -= step; else hi += step }   // pasul in plus, in partea cu mai putin loc
+  return { lo, hi, step }
+}
+
+// Linia desenata e netezita: fiecare punct e media lui cu cate doua vecine din fiecare parte, iar
+// punctele sunt unite cu curbe. Citirile brute au un zgomot de cateva zecimi de la una la alta, care
+// marit pe toata inaltimea arata ca un fierastrau. Cifra de langa titlu ramane cea citita, nenetezita.
+function signalSmooth(pts) {
+  const out = new Array(pts.length)
+  for (let i = 0; i < pts.length; i++) {
+    let s = 0, n = 0
+    for (let k = Math.max(0, i - 2); k <= Math.min(pts.length - 1, i + 2); k++) { s += pts[k]; n++ }
+    out[i] = s / n
+  }
+  return out
+}
+function signalPath(pts, X, Y, start) {
+  if (start) ctx.moveTo(X(0), Y(pts[0])); else ctx.lineTo(X(0), Y(pts[0]))
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (X(i) + X(i + 1)) / 2, my = (Y(pts[i]) + Y(pts[i + 1])) / 2
+    ctx.quadraticCurveTo(X(i), Y(pts[i]), mx, my)
+  }
+  ctx.lineTo(X(pts.length - 1), Y(pts[pts.length - 1]))
+}
+
 function drawGraph() {
-  const W = canvas.width
-  const H = canvas.height
+  const W = sigW
+  const H = sigH
   ctx.clearRect(0, 0, W, H)
 
   if (signalHistory.length < 2) return
 
-  const min = 0, max = 80
-  const pts = signalHistory.slice(-MAX_POINTS)
+  const pts = signalSmooth(signalHistory.slice(-MAX_POINTS))
+  const { lo: min, hi: max, step } = signalScale(pts)
+  const L = 30                                   // loc pentru valorile din stanga
+  const X = i => L + (i / (pts.length - 1)) * (W - L)
+  const PAD = 8                                  // sus si jos, ca liniile de la margini sa incapa cu cifra lor
+  const Y = v => PAD + (1 - (v - min) / (max - min)) * (H - 2 * PAD)
+
+  // liniile de reper si valorile lor
+  ctx.font = '10px sans-serif'
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 1
+  for (let g = min; g <= max + 1e-9; g += step) {
+    const y = Math.round(Y(g)) + 0.5
+    ctx.strokeStyle = 'rgba(128,128,128,0.18)'
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W, y); ctx.stroke()
+    ctx.fillStyle = themeColor('--text-dim', '#8a93a0')
+    ctx.globalAlpha = 0.7
+    ctx.fillText(String(g), L - 5, y)
+    ctx.globalAlpha = 1
+  }
 
   ctx.beginPath()
-  ctx.moveTo(0, H)
-  pts.forEach((v, i) => {
-    const x = (i / (pts.length - 1)) * W
-    const y = H - ((v - min) / (max - min)) * H
-    i === 0 ? ctx.lineTo(x, y) : ctx.lineTo(x, y)
-  })
+  ctx.moveTo(L, H)
+  signalPath(pts, X, Y, false)
   ctx.lineTo(W, H)
   ctx.closePath()
   const grad = ctx.createLinearGradient(0, 0, 0, H)
@@ -39,11 +98,7 @@ function drawGraph() {
   ctx.fill()
 
   ctx.beginPath()
-  pts.forEach((v, i) => {
-    const x = (i / (pts.length - 1)) * W
-    const y = H - ((v - min) / (max - min)) * H
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)
-  })
+  signalPath(pts, X, Y, true)
   ctx.strokeStyle = themeColor('--accent', '#00d2ff')
   ctx.lineWidth = 1.5
   ctx.stroke()
