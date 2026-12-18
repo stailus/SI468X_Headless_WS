@@ -114,8 +114,9 @@
   "set_language": "Language",
   "set_server_default": "Server default",
   "set_open_setup": "Setup (admin)",
-  "set_admin": "Admin",
-  "set_admin_in": "Logged in",
+  "set_admin": "Access",
+  "set_admin_in": "Logged in as admin",
+  "set_operator_in": "Logged in: you can control the receiver",
   "set_login": "Log in",
   "set_logout": "Log out",
   "set_password": "Password",
@@ -124,5 +125,5 @@
   "set_lock_on": "Locked: visitors cannot change the reception",
   "set_lock_off": "Visitors can control the receiver",
   "lock_badge": "Locked by the administrator",
-  "lock_refused": "Locked by the administrator: only an admin can control the receiver now"
+  "lock_refused": "Locked by the administrator. Log in under Settings to control the receiver."
 }

@@ -114,8 +114,9 @@
   "set_language": "Idioma",
   "set_server_default": "Predeterminado del servidor",
   "set_open_setup": "Configuración (admin)",
-  "set_admin": "Admin",
-  "set_admin_in": "Sesión iniciada",
+  "set_admin": "Acceso",
+  "set_admin_in": "Sesión iniciada como admin",
+  "set_operator_in": "Sesión iniciada: puedes controlar el receptor",
   "set_login": "Iniciar sesión",
   "set_logout": "Cerrar sesión",
   "set_password": "Contraseña",
@@ -124,5 +125,5 @@
   "set_lock_on": "Bloqueado: los visitantes no pueden cambiar la recepción",
   "set_lock_off": "Los visitantes pueden controlar el receptor",
   "lock_badge": "Bloqueado por el administrador",
-  "lock_refused": "Bloqueado por el administrador: ahora solo un admin puede controlar el receptor"
+  "lock_refused": "Bloqueado por el administrador. Inicia sesión en Ajustes para controlar el receptor."
 }

@@ -114,8 +114,9 @@
   "set_language": "Lingua",
   "set_server_default": "Predefinito del server",
   "set_open_setup": "Configurazione (admin)",
-  "set_admin": "Admin",
-  "set_admin_in": "Accesso effettuato",
+  "set_admin": "Accesso",
+  "set_admin_in": "Accesso come admin",
+  "set_operator_in": "Accesso effettuato: puoi controllare il ricevitore",
   "set_login": "Accedi",
   "set_logout": "Esci",
   "set_password": "Password",
@@ -124,5 +125,5 @@
   "set_lock_on": "Bloccato: i visitatori non possono cambiare la ricezione",
   "set_lock_off": "I visitatori possono controllare il ricevitore",
   "lock_badge": "Bloccato dall'amministratore",
-  "lock_refused": "Bloccato dall'amministratore: ora solo un admin può controllare il ricevitore"
+  "lock_refused": "Bloccato dall'amministratore. Accedi dalle Impostazioni per controllare il ricevitore."
 }

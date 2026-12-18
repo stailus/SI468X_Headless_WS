@@ -409,6 +409,9 @@ const setupHTML = `<!DOCTYPE html>
     .btn:active { transform: scale(0.98); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+    .tunepw-row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+    .tunepw-row input { flex: 1 1 260px; min-width: 0; margin: 0; }
+    .tunepw-row .btn { flex: 0 0 110px; width: 110px; margin: 0; padding: 8px 0; text-align: center; }
     .btn-secondary {
       background: transparent;
       border: 1px solid var(--border);
@@ -1072,6 +1075,16 @@ const setupHTML = `<!DOCTYPE html>
       </div>
       <div id="locMap" style="height:320px; border:1px solid var(--border); border-radius:8px; margin-top:4px;"></div>
       <div class="current-val">Click pe harta sau trage marker-ul pentru a seta pozitia receiverului. Se poate scrie si manual in campuri.</div>
+    </div>
+
+    <div class="card card-full">
+      <div class="card-title">Tune password</div>
+      <div class="current-val" style="margin:0 0 12px;">A second password, for people who may control the receiver while it is locked (log in under Settings on the main page). It does not open Setup and cannot turn the lock off. <span id="tunePwState"></span></div>
+      <form class="tunepw-row" onsubmit="saveTunePw(event)" autocomplete="off">
+        <input type="password" id="tunePwNew" placeholder="New tune password (at least 6 characters)" autocomplete="new-password">
+        <button type="submit" class="btn btn-secondary">Save</button>
+        <button type="button" class="btn btn-secondary" id="tunePwRemove" onclick="removeTunePw()">Remove</button>
+      </form>
     </div>
 
     <div class="card card-full">
@@ -1745,6 +1758,33 @@ function previewTheme() {
   if (typeof applyTheme === 'function') applyTheme(id)
 }
 
+// Tune password: a second password that passes the control lock (modules/operator.js)
+async function loadTunePw() {
+  try {
+    const j = await (await fetch('/setup/tune-password', { cache: 'no-store' })).json()
+    document.getElementById('tunePwState').textContent = j.set ? 'Now: set.' : 'Now: not set.'
+    document.getElementById('tunePwRemove').disabled = !j.set
+  } catch (e) {}
+}
+async function postTunePw(password) {
+  try {
+    const r = await fetch('/setup/tune-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) { showToast(j.error || ('Error ' + r.status), 'error'); return false }
+    document.getElementById('tunePwNew').value = ''
+    showToast(password ? 'Tune password saved' : 'Tune password removed', 'success')
+    loadTunePw()
+    return true
+  } catch (e) { showToast(e.message, 'error'); return false }
+}
+function saveTunePw(ev) {
+  ev.preventDefault()
+  const v = document.getElementById('tunePwNew').value
+  if (!v) { showToast('Type the new tune password first', 'error'); return }
+  postTunePw(v)
+}
+function removeTunePw() { postTunePw('') }
+
 function showToast(msg, type) {
   const t = document.getElementById('toast')
   t.textContent = msg
@@ -1753,6 +1793,7 @@ function showToast(msg, type) {
 }
 
 init()
+loadTunePw()
 </script>
 </body>
 </html>`
@@ -2183,6 +2224,14 @@ function registerSetup(app) {
     const cfg = readConfig()
     const { password } = req.body || {}
     if (!security.hasPassword(cfg) || !(await security.checkPassword(cfg, password, saveConfig))) {
+      // the box in the main page's Settings panel (scope "page") also takes the tune password: an
+      // operator session, which passes the control lock and is NOT an admin session (modules/operator.js).
+      // Setup's own login page sends no scope, so the tune password is simply wrong there.
+      if (req.body && req.body.scope === 'page' && await security.checkTunePassword(cfg, password)) {
+        security.loginSucceeded(ip)
+        res.setHeader('Set-Cookie', require('./operator').open(req))
+        return res.json({ ok: true, role: 'operator' })
+      }
       security.loginFailed(ip)
       require('./logger').warn(`[SETUP] failed login from ${ip}`)
       return res.status(401).json({ error: 'Wrong password' })
@@ -2191,7 +2240,27 @@ function registerSetup(app) {
     const token = generateToken()
     activeSessions.set(token, Date.now())
     res.setHeader('Set-Cookie', security.sessionCookie(req, token, SESSION_TTL / 1000))
-    res.json({ ok: true })
+    res.json({ ok: true, role: 'admin' })
+  })
+
+  // Tune password (modules/operator.js): set, changed or removed by the admin
+  app.get('/setup/tune-password', requireAuth, (req, res) => res.set('Cache-Control', 'no-store').json({ set: require('./operator').isSet(readConfig()) }))
+  app.post('/setup/tune-password', requireAuth, express.json(), async (req, res) => {
+    const cfg = readConfig()
+    const password = req.body ? req.body.password : undefined
+    if (typeof password !== 'string') return res.status(400).json({ error: 'No password given' })
+    cfg.auth = cfg.auth || {}
+    if (password === '') {
+      delete cfg.auth.tunePasswordHash
+    } else {
+      if (password.length < 6) return res.status(400).json({ error: 'The tune password must have at least 6 characters' })
+      if (await security.checkPassword(cfg, password, saveConfig)) return res.status(400).json({ error: 'The tune password must differ from the admin password' })
+      cfg.auth.tunePasswordHash = security.hashPassword(password)
+    }
+    saveConfig(cfg)
+    require('./operator').dropAll()          // whoever was logged in with the old one logs in again
+    require('./logger').info(`[SETUP] tune password ${password === '' ? 'removed' : 'set'} (${security.clientIp(req)})`)
+    res.json({ ok: true, set: password !== '' })
   })
 
   // Scanare continua DAB: /setup/dabscan
@@ -2268,12 +2337,15 @@ function registerSetup(app) {
   })
 
   // the main page's settings panel: logged in as admin? (log in there with POST /setup/login)
-  app.get('/setup/whoami', (req, res) => res.set('Cache-Control', 'no-store').json({ admin: isValidSession(req) }))
+  app.get('/setup/whoami', (req, res) => {
+    const admin = isValidSession(req)
+    res.set('Cache-Control', 'no-store').json({ admin, operator: !admin && require('./operator').isValidSession(req) })
+  })
   require('./lock').register(app, express, isValidSession, security.clientIp)   // control lock (modules/lock.js)
   app.post('/setup/logout', (req, res) => {
     const m = (req.headers.cookie || '').match(/setup_session=([a-f0-9]+)/)
     if (m) activeSessions.delete(m[1])
-    res.setHeader('Set-Cookie', security.sessionCookie(req, '', 0))
+    res.setHeader('Set-Cookie', [security.sessionCookie(req, '', 0), require('./operator').close(req)])
     res.json({ ok: true })
   })
 

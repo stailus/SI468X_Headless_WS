@@ -114,8 +114,9 @@
   "set_language": "Limbă",
   "set_server_default": "Implicit server",
   "set_open_setup": "Setup (admin)",
-  "set_admin": "Admin",
-  "set_admin_in": "Autentificat",
+  "set_admin": "Acces",
+  "set_admin_in": "Autentificat ca admin",
+  "set_operator_in": "Autentificat: poți controla receptorul",
   "set_login": "Autentificare",
   "set_logout": "Deconectare",
   "set_password": "Parolă",
@@ -124,5 +125,5 @@
   "set_lock_on": "Blocat: vizitatorii nu pot schimba recepția",
   "set_lock_off": "Vizitatorii pot controla receptorul",
   "lock_badge": "Blocat de administrator",
-  "lock_refused": "Blocat de administrator: acum doar un admin poate controla receptorul"
+  "lock_refused": "Blocat de administrator. Autentifică-te din Setări ca să controlezi receptorul."
 }

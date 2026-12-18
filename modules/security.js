@@ -79,6 +79,13 @@ function safeEqualStr(a, b) {
   return crypto.timingSafeEqual(ha, hb)
 }
 
+// the tune password (modules/operator.js) lives next to the admin one and survives its conversion
+function keepTune(auth) { return auth && auth.tunePasswordHash ? { tunePasswordHash: auth.tunePasswordHash } : {} }
+async function checkTunePassword(cfg, password) {
+  if (typeof password !== 'string' || !password || !cfg?.auth?.tunePasswordHash) return false
+  return verifyHash(password, cfg.auth.tunePasswordHash)
+}
+
 function hasPassword(cfg) {
   return !!(cfg?.auth?.passwordHash || cfg?.auth?.password)
 }
@@ -89,7 +96,7 @@ async function checkPassword(cfg, password, saveConfig) {
   if (cfg.auth?.passwordHash) return verifyHash(password, cfg.auth.passwordHash)
   if (cfg.auth?.password && safeEqualStr(password, cfg.auth.password)) {
     try {
-      cfg.auth = { passwordHash: hashPassword(password) }
+      cfg.auth = { passwordHash: hashPassword(password), ...keepTune(cfg.auth) }
       saveConfig(cfg)
     } catch (e) { /* ramane in clar; merge in continuare */ }
     return true
@@ -101,7 +108,7 @@ async function checkPassword(cfg, password, saveConfig) {
 function migratePlaintextPassword(saveConfig) {
   const cfg = readConfig()
   if (cfg.auth?.password && !cfg.auth?.passwordHash) {
-    cfg.auth = { passwordHash: hashPassword(cfg.auth.password) }
+    cfg.auth = { passwordHash: hashPassword(cfg.auth.password), ...keepTune(cfg.auth) }
     saveConfig(cfg)
     return true
   }
@@ -159,7 +166,7 @@ function sessionCookie(req, token, maxAgeSec) {
 
 module.exports = {
   trustSetting, clientIp,
-  hashPassword, hasPassword, checkPassword, migratePlaintextPassword,
+  hashPassword, hasPassword, checkPassword, checkTunePassword, migratePlaintextPassword,
   loginBlocked, loginFailed, loginSucceeded,
   securityHeaders, sessionCookie,
 }

@@ -386,16 +386,20 @@ function setControlLock(on, refused) {
   }
   if (refused && Date.now() - _lockToastAt > 4000 && typeof showToast === 'function') {
     _lockToastAt = Date.now()
-    showToast((typeof t === 'function' && t('lock_refused') !== 'lock_refused') ? t('lock_refused') : 'Locked by the administrator: only an admin can control the receiver now', 'warn')
+    showToast((typeof t === 'function' && t('lock_refused') !== 'lock_refused') ? t('lock_refused') : 'Locked by the administrator. Log in under Settings to control the receiver.', 'warn')
   }
   document.dispatchEvent(new CustomEvent('lock:change', { detail: { locked: !!on } }))
 }
 
 // admin login in the settings panel: the Setup session (cookie), without leaving the page
-function adminChanged(admin) {
-  window.isAdmin = !!admin
-  adminTellServer(!!admin)
-  document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: !!admin } }))
+// role: 'admin', 'operator' (logged in with the tune password: may control the receiver while it is
+// locked, nothing more) or null (logged out). Only an admin is announced as one to the page.
+function adminChanged(role) {
+  role = role === true ? 'admin' : (role || null)
+  window.isAdmin = role === 'admin'
+  window.isOperator = role === 'operator'
+  adminTellServer(!!role)
+  document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: role === 'admin' } }))
 }
 // the buttons of the Admin box are icons of one size (the texts had different widths in every language);
 // what a button does is in its tooltip and aria-label
@@ -413,19 +417,20 @@ function adminIcon(btn, icon, label) {
 }
 
 async function buildAdminBox(box, tt) {
-  let admin = false
-  try { admin = !!(await (await fetch('/setup/whoami', { cache: 'no-store' })).json()).admin } catch (e) {}
+  let admin = false, operator = false
+  try { const w = await (await fetch('/setup/whoami', { cache: 'no-store' })).json(); admin = !!w.admin; operator = !admin && !!w.operator } catch (e) {}
+  window.isOperator = operator
   box.innerHTML = ''
   const title = document.createElement('span')
   title.className = 'sp-admin-title'
-  title.textContent = tt('set_admin', 'Admin')
+  title.textContent = tt('set_admin', 'Access')
   box.appendChild(title)
   if (admin) {
     const row = document.createElement('div')
     row.className = 'sp-admin-row'
     const who = document.createElement('div')
     who.className = 'sp-admin-ok'
-    who.textContent = '\u2713 ' + tt('set_admin_in', 'Logged in')
+    who.textContent = '\u2713 ' + tt('set_admin_in', 'Logged in as admin')
     const out = document.createElement('button')
     out.type = 'button'
     out.className = 'sp-admin-btn'
@@ -468,6 +473,25 @@ async function buildAdminBox(box, tt) {
     box.appendChild(lrow)
     return
   }
+  if (operator) {
+    const row = document.createElement('div')
+    row.className = 'sp-admin-row'
+    const who = document.createElement('div')
+    who.className = 'sp-admin-ok'
+    who.textContent = '\u2713 ' + tt('set_operator_in', 'Logged in: you can control the receiver')
+    const out = document.createElement('button')
+    out.type = 'button'
+    out.className = 'sp-admin-btn'
+    adminIcon(out, 'logout', tt('set_logout', 'Log out'))
+    out.onclick = async () => {
+      try { await fetch('/setup/logout', { method: 'POST' }) } catch (e) {}
+      adminChanged(null)
+      buildAdminBox(box, tt)
+    }
+    row.appendChild(who); row.appendChild(out)
+    box.appendChild(row)
+    return
+  }
   const form = document.createElement('form')
   form.className = 'sp-admin-row'
   const pw = document.createElement('input')
@@ -488,9 +512,9 @@ async function buildAdminBox(box, tt) {
     err.textContent = ''
     go.disabled = true
     try {
-      const r = await fetch('/setup/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw.value }) })
+      const r = await fetch('/setup/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw.value, scope: 'page' }) })
       const j = await r.json().catch(() => ({}))
-      if (r.ok) { adminChanged(true); buildAdminBox(box, tt); return }
+      if (r.ok) { adminChanged(j.role === 'operator' ? 'operator' : 'admin'); buildAdminBox(box, tt); return }
       err.textContent = j.error || ('Error ' + r.status)
     } catch (e) { err.textContent = e.message }
     go.disabled = false

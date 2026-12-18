@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- Tune password (Setup → Tune password): a second password, for people who may control the receiver while it is locked. Logging in with it in the Settings panel of the main page gives an operator session, which passes the control lock and nothing else: it does not open Setup, is not an admin for the plugins and cannot turn the lock off.
 - Control lock: a logged-in admin can lock the receiver from the Settings panel of the main page (Admin box). While it is on, visitors listen and see everything but cannot change the reception (mode, channel, frequency, service, HD program, seek, scan, antenna, EPG download); a padlock shows in the header. It stays on, also over a restart, until an admin turns it off. Plugins: `api.tuner.locked()`.
 - Signal strength graph: the vertical scale follows what is in the window (whole reference lines, at least 3 steps, held in place while the signal fits) with the values written on the left; new readings come in from the right and the line goes on at another station (the step shows; the scale follows once the old level has left the window), instead of a fixed 0 to 80 dBµV on which a change of 1 dB could not be seen.
 - Plugins: `api.tuner.scan()` gives a plugin what the last DAB scan found (multiplexes and their services).

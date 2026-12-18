@@ -457,10 +457,15 @@ function retryPendingService() { if (pendingService) executePendingService(false
 
 // Comenzile de pe WebSocket-ul de date. La nivel de modul, ca sa le poata trimite si un plugin
 // (pluginCommand), prin exact aceleasi verificari ca o pagina.
-function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, req, clientId }) {
-    // admin: from the session cookie when the connection was opened, or told later by the page with a
-    // one-time token (login / logout in the page's Settings panel, see modules/lock.js)
+function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, isOperator: operatorAtConnect, req, clientId }) {
+    // admin / operator: from the session cookies when the connection was opened, or told later by the
+    // page with a one-time token (login / logout in the page's Settings panel, see modules/lock.js).
+    // An operator (tune password, modules/operator.js) passes the control lock and nothing else.
     let isAdmin = adminAtConnect
+    let operatorEpoch = require('./operator').currentEpoch()
+    let operatorFlag = !!operatorAtConnect
+    // (a changed or removed tune password ends the right of the connections that had it)
+    const isOperatorNow = () => operatorFlag && operatorEpoch === require('./operator').currentEpoch()
     const lock = require('./lock')
     const lockRefused = type => { ws.send(JSON.stringify({ type: 'controlLock', data: true, refused: type })) }
     return raw => {
@@ -469,13 +474,16 @@ function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, req, clientId }) {
       try { msg = JSON.parse(raw) } catch(e) { return }
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
       if (msg.type === 'auth') {
-        isAdmin = msg.token ? lock.takeToken(String(msg.token)) : false
+        const role = msg.token ? lock.takeToken(String(msg.token)) : null
+        isAdmin = role === 'admin'
+        operatorFlag = role === 'operator'
+        operatorEpoch = require('./operator').currentEpoch()
         ws.send(JSON.stringify({ type: 'controlLock', data: lock.isLocked() }))
         return
       }
       // ===== CONTROL LOCK =====
       // the admin locked the receiver: visitors listen and watch, they do not change the reception
-      if (lock.isLocked() && !isAdmin && msg.type !== 'setLeds') { lockRefused(msg.type); return }
+      if (lock.isLocked() && !isAdmin && !isOperatorNow() && msg.type !== 'setLeds') { lockRefused(msg.type); return }
 
       if (!port) return   // fara port serial nu exista nimic de comandat
 
@@ -857,6 +865,7 @@ function initWebSocket(server) {
     // Logat in /setup (cookie-ul de sesiune vine si la conexiunea WS): doar atunci
     // schimbarile se salveaza in config.json si se poate forta EPG peste cooldown
     const isAdmin = (() => { try { return require('./setup').isValidSession(req) } catch (e) { return false } })()
+    const isOperator = (() => { try { return require('./operator').isValidSession(req) } catch (e) { return false } })()
     const clientId = registerClient('data-ws', req)
 
     const geo = geoip.lookup(ip)
@@ -974,7 +983,7 @@ function initWebSocket(server) {
       ws.send(JSON.stringify({ type: 'epgProgress', active: true, done: p.done, total: p.total, kinds: p.kinds }))
     }
 
-    const onMessage = makeDataHandler({ ws, ip, isAdmin, req, clientId })
+    const onMessage = makeDataHandler({ ws, ip, isAdmin, isOperator, req, clientId })
     // o exceptie intr-o comanda nu are voie sa opreasca serverul (orice vizitator poate trimite orice)
     ws.on('message', raw => { try { onMessage(raw) } catch (e) { warn(`WS message error (${ip}): ${e.message}`) } })
 

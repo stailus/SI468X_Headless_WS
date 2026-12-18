@@ -114,8 +114,9 @@
   "set_language": "Taal",
   "set_server_default": "Standaard van de server",
   "set_open_setup": "Instellingen (beheer)",
-  "set_admin": "Admin",
-  "set_admin_in": "Ingelogd",
+  "set_admin": "Toegang",
+  "set_admin_in": "Ingelogd als admin",
+  "set_operator_in": "Ingelogd: je kunt de ontvanger bedienen",
   "set_login": "Inloggen",
   "set_logout": "Uitloggen",
   "set_password": "Wachtwoord",
@@ -124,5 +125,5 @@
   "set_lock_on": "Vergrendeld: bezoekers kunnen de ontvangst niet wijzigen",
   "set_lock_off": "Bezoekers kunnen de ontvanger bedienen",
   "lock_badge": "Vergrendeld door de beheerder",
-  "lock_refused": "Vergrendeld door de beheerder: alleen een admin kan de ontvanger nu bedienen"
+  "lock_refused": "Vergrendeld door de beheerder. Log in via Instellingen om de ontvanger te bedienen."
 }

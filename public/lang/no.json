@@ -114,8 +114,9 @@
   "set_language": "Språk",
   "set_server_default": "Serverstandard",
   "set_open_setup": "Oppsett (admin)",
-  "set_admin": "Admin",
-  "set_admin_in": "Logget inn",
+  "set_admin": "Tilgang",
+  "set_admin_in": "Logget inn som admin",
+  "set_operator_in": "Logget inn: du kan styre mottakeren",
   "set_login": "Logg inn",
   "set_logout": "Logg ut",
   "set_password": "Passord",
@@ -124,5 +125,5 @@
   "set_lock_on": "Låst: besøkende kan ikke endre mottaket",
   "set_lock_off": "Besøkende kan styre mottakeren",
   "lock_badge": "Låst av administratoren",
-  "lock_refused": "Låst av administratoren: bare en admin kan styre mottakeren nå"
+  "lock_refused": "Låst av administratoren. Logg inn under Innstillinger for å styre mottakeren."
 }
