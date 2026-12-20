@@ -55,6 +55,17 @@ function AacMsePlayer(logger) {
   this.playingReported = false;
   this.fatalTriggered = false;
   this.elementErrorBound = null;
+  // Tinta de buffer a acestui player: porneste de la valorile clasei si creste singura daca
+  // browserul nu tine pasul (ex. Safari pe unele Mac-uri: dupa fiecare salt la "acum" sta ~1 s,
+  // bufferul creste iar peste limita si sare din nou -> sughite incontinuu)
+  this.targetLatency = AacMsePlayer.TargetLatency;
+  this.maxLatency = AacMsePlayer.MaxLatency;
+  this.lastJumpAt = 0;
+  this.jumpTimes = [];
+  // Safari (WebKit): schimbarile dese de playbackRate (cu pitch pastrat) il incetinesc in loc sa-l
+  // grabeasca — bufferul crestea ~1 s pe secunda la rate=1.015 si sarea incontinuu. Acolo nu reglam
+  // viteza: ramane 1.0, iar abaterea de ceas (lenta) o rezolva un salt rar la "acum".
+  this.noRateSteer = AacMsePlayer.isWebKitSafari();
 }
 
 AacMsePlayer.CODEC_STRING = 'audio/mp4; codecs="mp4a.40.2"';
@@ -69,6 +80,10 @@ AacMsePlayer.TrimBehindSeconds = 8;
 AacMsePlayer.FlushIntervalMs = 60;
 AacMsePlayer.FLUSH_FRAMES = 4;
 AacMsePlayer.TelemetryMs = 10000;
+AacMsePlayer.JumpGraceMs = 3000;        // dupa un salt: fara alt salt / reglaj de viteza
+AacMsePlayer.JumpWindowMs = 30000;      // 3 salturi in fereastra asta -> buffer mai mare
+AacMsePlayer.LatencyStep = 0.3;
+AacMsePlayer.MaxTargetLatency = 1.5;
 
 AacMsePlayer.SAMPLE_RATES = [
   96000, 88200, 64000, 48000, 44100, 32000, 24000,
@@ -79,6 +94,15 @@ AacMsePlayer.isDebugEnabled = function () {
   try {
     if (/([?&])aacdebug=1\b/.test(window.location.search)) return true;
     return window.localStorage.getItem('aac_mse_debug') === '1';
+  } catch (e) {
+    return false;
+  }
+};
+
+AacMsePlayer.isWebKitSafari = function () {
+  try {
+    var ua = navigator.userAgent || '';
+    return /safari/i.test(ua) && !/chrome|chromium|crios|fxios|edg|android/i.test(ua);
   } catch (e) {
     return false;
   }
@@ -439,7 +463,8 @@ AacMsePlayer.prototype.attachSource = function () {
 
 AacMsePlayer.prototype.Init = function () {
   var self = this;
-  this.Logger.Log("Using MSE AAC player" + (window.ManagedMediaSource ? " (ManagedMediaSource)" : ""));
+  this.Logger.Log("Using MSE AAC player" + (window.ManagedMediaSource ? " (ManagedMediaSource)" : "") +
+    (this.noRateSteer ? ", no rate steering (Safari)" : ""));
   this.element.volume = this._volume;
   if ('preservesPitch' in this.element) this.element.preservesPitch = true;
   else if ('webkitPreservesPitch' in this.element) this.element.webkitPreservesPitch = true;
@@ -483,6 +508,20 @@ AacMsePlayer.prototype.Stop = function () {
 };
 
 // ---------- scheduler ----------
+
+/** Un salt la "acum": daca sunt 3 in 30 s, bufferul tinta creste (pana la 1,5 s) pentru aceasta sesiune. */
+AacMsePlayer.prototype.noteJump = function (now) {
+  this.lastJumpAt = now;
+  this.jumpTimes = this.jumpTimes.filter(function (t) { return now - t < AacMsePlayer.JumpWindowMs; });
+  this.jumpTimes.push(now);
+  if (this.jumpTimes.length >= 3 && this.targetLatency < AacMsePlayer.MaxTargetLatency) {
+    this.targetLatency = Math.min(AacMsePlayer.MaxTargetLatency, this.targetLatency + AacMsePlayer.LatencyStep);
+    this.maxLatency = this.targetLatency + 1.2;
+    this.jumpTimes = [];
+    this.Logger.Log("Too many jumps: buffer target raised to " + Math.round(this.targetLatency * 1000) +
+      " ms (jump above " + Math.round(this.maxLatency * 1000) + " ms)");
+  }
+};
 
 AacMsePlayer.prototype.flushPendingFrames = function () {
   if (!this.pendingFrames.length) return;
@@ -547,7 +586,7 @@ AacMsePlayer.prototype.tick = function () {
       }
       if (el.paused && this.playbackStarted && ranges.length) {
         this.Logger.Log("Element paused outside buffer, restarting at live edge.");
-        el.currentTime = ranges[ranges.length - 1].e - AacMsePlayer.TargetLatency;
+        el.currentTime = ranges[ranges.length - 1].e - this.targetLatency;
         this.resumePlayback();
       }
       return;
@@ -558,7 +597,7 @@ AacMsePlayer.prototype.tick = function () {
     var latency = end - current;
 
     if (!this.playbackStarted) {
-      if (latency >= AacMsePlayer.MinStartBuffer && el.paused) {
+      if (latency >= Math.max(AacMsePlayer.MinStartBuffer, this.targetLatency) && el.paused) {
         this.resumePlayback();
       }
       return;
@@ -592,20 +631,27 @@ AacMsePlayer.prototype.tick = function () {
       this.lastTelemetryLatency = latency;
     }
 
-    if (latency > AacMsePlayer.MaxLatency) {
+    // imediat dupa un salt browserul inca porneste: il lasam, altfel sare iar si iar
+    if (now - this.lastJumpAt < AacMsePlayer.JumpGraceMs) {
+      if ((el.playbackRate || 1) !== 1) el.playbackRate = 1;
+      return;
+    }
+
+    if (latency > this.maxLatency) {
+      this.noteJump(now);
       this.Logger.Log("Latency grew to " + Math.round(latency * 1000) + " ms, jumping to live edge." +
         " q=" + this.appendQueue.length + " pend=" + this.pendingFrames.length +
         " rate=" + (el.playbackRate || 1).toFixed(3) +
         " paused=" + el.paused + " rdy=" + el.readyState +
         " ranges=" + this.describeRanges(ranges));
-      el.currentTime = Math.max(start, end - AacMsePlayer.TargetLatency);
+      el.currentTime = Math.max(start, end - this.targetLatency);
       el.playbackRate = 1;
       return;
     }
 
-    var error = latency - AacMsePlayer.TargetLatency;
+    var error = latency - this.targetLatency;
     var newRate;
-    if (Math.abs(error) <= AacMsePlayer.Deadband) newRate = 1;
+    if (this.noRateSteer || Math.abs(error) <= AacMsePlayer.Deadband) newRate = 1;
     else newRate = 1 + Math.max(-AacMsePlayer.MaxRateAdjust, Math.min(AacMsePlayer.MaxRateAdjust, (error / AacMsePlayer.SteerSpan) * AacMsePlayer.MaxRateAdjust));
     if (Math.abs(newRate - (el.playbackRate || 1)) > 0.001) el.playbackRate = newRate;
 
