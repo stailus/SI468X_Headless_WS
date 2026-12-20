@@ -348,7 +348,12 @@ AacMsePlayer.prototype.purgeAndResync = function () {
   this.resetAdts();
   this.appendQueue = [];
   this.sequenceNumber = 0;
-  this.nextDecodeTime = 0;
+  // the new audio continues at the playhead: from time 0 it lay behind it, nothing played it
+  // (the element waits where it is) and the page stayed silent until reloaded
+  var rate = this.adts.cfg ? this.adts.cfg.sampleRate : 48000;
+  var t = 0;
+  try { t = this.element ? this.element.currentTime : 0; } catch (e) {}
+  this.nextDecodeTime = Math.max(0, Math.round(t * rate));
   this.playbackStarted = false;
   if (this.element) try { this.element.playbackRate = 1; } catch (e) {}
   this.needInitAppend = true;
