@@ -112,6 +112,8 @@
   "set_skin": "Design",
   "set_color": "Farbe",
   "set_language": "Sprache",
+  "set_audio_format": "Audioformat",
+  "set_audio_auto": "Automatisch",
   "set_server_default": "Server-Standard",
   "set_open_setup": "Setup (Admin)",
   "set_admin": "Zugang",

@@ -594,6 +594,18 @@ function buildSettingsPanel(panel) {
     }
   }
 
+  // Format audio, doar pentru acest browser: Automat (ca serverul / ce suporta browserul), AAC sau MP3
+  // (ex. Safari pe un Mac la care AAC sughite: MP3)
+  if (typeof setAudioFormatPref === 'function') {
+    const af = field(tt('set_audio_format', 'Audio format'))
+    opt(af.sel, '', tt('set_audio_auto', 'Automatic'))
+    opt(af.sel, 'aac', 'AAC')
+    opt(af.sel, 'mp3', 'MP3')
+    const cur = audioFormatPref()
+    af.sel.value = cur === 'auto' ? '' : cur
+    af.sel.onchange = () => setAudioFormatPref(af.sel.value)
+  }
+
   // Admin: log in here (the Setup password) and what is for the admin shows on the page
   // (plugins listen to "admin:change"); Setup itself below
   const adm = document.createElement('div')

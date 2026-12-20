@@ -112,6 +112,8 @@
   "set_skin": "Udseende",
   "set_color": "Farve",
   "set_language": "Sprog",
+  "set_audio_format": "Lydformat",
+  "set_audio_auto": "Automatisk",
   "set_server_default": "Serverstandard",
   "set_open_setup": "Opsætning (admin)",
   "set_admin": "Adgang",

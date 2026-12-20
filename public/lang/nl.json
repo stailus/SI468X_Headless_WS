@@ -112,6 +112,8 @@
   "set_skin": "Uiterlijk",
   "set_color": "Kleur",
   "set_language": "Taal",
+  "set_audio_format": "Audioformaat",
+  "set_audio_auto": "Automatisch",
   "set_server_default": "Standaard van de server",
   "set_open_setup": "Instellingen (beheer)",
   "set_admin": "Toegang",

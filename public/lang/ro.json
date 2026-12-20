@@ -112,6 +112,8 @@
   "set_skin": "Aspect",
   "set_color": "Culoare",
   "set_language": "Limbă",
+  "set_audio_format": "Format audio",
+  "set_audio_auto": "Automat",
   "set_server_default": "Implicit server",
   "set_open_setup": "Setup (admin)",
   "set_admin": "Acces",

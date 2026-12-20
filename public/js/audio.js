@@ -47,9 +47,37 @@ function switchAudioTo(codec) {
   }
 }
 
+// Formatul ales de ascultator in Settings (salvat doar in acest browser): 'auto' | 'aac' | 'mp3'.
+// 'auto' = formatul serverului (AAC unde browserul il poate reda, altfel MP3), ca inainte.
+function audioFormatPref() {
+  try {
+    const v = localStorage.getItem('audio_format')
+    return v === 'aac' || v === 'mp3' ? v : 'auto'
+  } catch (e) { return 'auto' }
+}
+
+function setAudioFormatPref(v) {
+  try {
+    if (v === 'aac' || v === 'mp3') localStorage.setItem('audio_format', v)
+    else localStorage.removeItem('audio_format')
+  } catch (e) {}
+  if (!isPlaying) return
+  // reda acum: trece imediat pe noul format (playerul vechi oprit, socketul lui inchis)
+  const sock = audioWs ? audioWs.Socket : null
+  audioWs = null
+  try { liveAudioPlayer?.Stop?.() } catch (e) {}
+  closeStaleAudio()
+  liveAudioPlayer = null
+  if (sock) { try { sock.close() } catch (e) {} }
+  connectAudioWs()
+}
+
 function connectAudioWs() {
   const mseAvailable = typeof AacMsePlayer !== 'undefined' && AacMsePlayer.isSupported()
-  if (audioCodec === 'aac' && mseAvailable) {
+  const pref = audioFormatPref()
+  const want = pref === 'auto' ? audioCodec : pref
+  // AAC cerut dar browserul nu-l poate reda: MP3 (daca serverul n-are formatul cerut, trimite 'fallback')
+  if (want === 'aac' && mseAvailable) {
     connectMseAudioStream()
     return
   }
@@ -104,6 +132,9 @@ function connect3lasAudioStream() {
         liveAudioPlayer?.OnSocketDataReady?.(data)
       },
       () => {
+        // a socket replaced on purpose (format switch, codec fallback): its close must not stop
+        // the new player or start yet another one (two players: choppy, repeating sound)
+        if (audioWs !== wsClient) return
         liveAudioPlayer?.Stop?.()
         if (isPlaying && !liveAudioPlayer) return
         if (isPlaying) setTimeout(connect3lasAudioStream, 1000)
@@ -153,6 +184,7 @@ function connectMseAudioStream() {
         liveAudioPlayer?.OnSocketDataReady?.(data)
       },
       () => {
+        if (audioWs !== wsClient) return          // replaced on purpose (see above)
         liveAudioPlayer?.Stop?.()
         if (isPlaying && !liveAudioPlayer) return
         if (isPlaying) setTimeout(connectMseAudioStream, 1000)
