@@ -127,5 +127,8 @@
   "set_lock_on": "Bloqueado: los visitantes no pueden cambiar la recepción",
   "set_lock_off": "Los visitantes pueden controlar el receptor",
   "lock_badge": "Bloqueado por el administrador",
-  "lock_refused": "Bloqueado por el administrador. Inicia sesión en Ajustes para controlar el receptor."
+  "lock_refused": "Bloqueado por el administrador. Inicia sesión en Ajustes para controlar el receptor.",
+  "fmtx_near": "En {f} MHz en un radio de {km} km",
+  "fmtx_none": "Ningún emisor en {f} MHz en un radio de {km} km",
+  "fmtx_loc": "Lugar"
 }

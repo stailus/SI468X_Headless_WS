@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- FM, station not identified (no PI): the pointer on the PI field opens the same map pop-up, with the transmitters of the fmdx list on that frequency within 200 km of the receiver, the most likely first (station, location, PI, power, distance).
 - Tune password (Setup → Tune password): a second password, for people who may control the receiver while it is locked. Logging in with it in the Settings panel of the main page gives an operator session, which passes the control lock and nothing else: it does not open Setup, is not an admin for the plugins and cannot turn the lock off.
 - Control lock: a logged-in admin can lock the receiver from the Settings panel of the main page (Admin box). While it is on, visitors listen and see everything but cannot change the reception (mode, channel, frequency, service, HD program, seek, scan, antenna, EPG download); a padlock shows in the header. It stays on, also over a restart, until an admin turns it off. Plugins: `api.tuner.locked()`.
 - Signal strength graph: the vertical scale follows what is in the window (whole reference lines, at least 3 steps, held in place while the signal fits) with the values written on the left; new readings come in from the right and the line goes on at another station (the step shows; the scale follows once the old level has left the window), instead of a fixed 0 to 80 dBµV on which a change of 1 dB could not be seen.
@@ -14,6 +15,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- FM: changing the antenna clears the RDS data (PI, PS, RadioText, AF…), as a change of frequency does. Before, the data of the station heard on the other antenna stayed on the page.
 - Modern skin, DAB channel list: the list opened some way below the channel box (at the bottom edge of the panel), as if torn off it. It now opens right under the box.
 - Header buttons (padlock, plugins, settings) are now alike: 32 px squares with the same frame and an 18 px icon; the gear no longer turns on hover. The buttons of the Admin box in Settings are icons of one size.
 - Signal strength graph: after a page reload on DAB the line began with a dip. The state sent at connection carries the last FM level too, and it went into the graph as a point of its own. Only the level of the current mode goes in now.

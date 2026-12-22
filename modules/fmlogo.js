@@ -215,15 +215,43 @@ function bearing(lat1, lon1, lat2, lon2) {
   return Math.round((Math.atan2(y, x) / rad + 360) % 360)
 }
 
+// Toate emitatoarele de pe o frecventa (si cele fara PI in baza), pentru pop-up-ul fara PI.
+// Indexul pe frecvente se face la prima cerere, din amplasamente, si se reface cand se reincarca baza.
+const NEAR_KM = 200
+let freqIndex = null, freqIndexOf = null
+function onFrequency(freqKhz) {
+  if (!siteIndex) return []
+  if (freqIndexOf !== siteIndex) {
+    freqIndex = new Map(); freqIndexOf = siteIndex
+    for (const list of siteIndex.values()) for (const s of list) {
+      const k = Math.round(s.f * 1000)
+      if (!freqIndex.has(k)) freqIndex.set(k, [])
+      freqIndex.get(k).push(s)
+    }
+  }
+  return freqIndex.get(freqKhz) || []
+}
+
 function registerFmLogo(app) {
   app.get('/fmtx', async (req, res) => {
     const freq = parseInt(req.query.freq)
     const pi = String(req.query.pi || '').toUpperCase().trim()
-    if (!(freq >= 64000 && freq <= 108000) || !/^[0-9A-F]{4}$/.test(pi)) return res.status(400).json({ error: 'bad params' })
+    if (!(freq >= 64000 && freq <= 108000) || (pi && !/^[0-9A-F]{4}$/.test(pi))) return res.status(400).json({ error: 'bad params' })
     const cfg = readCfg()
     const lat = Number(cfg.location?.lat), lon = Number(cfg.location?.lon)
     if (!lat && !lon) return res.json({ rx: null, list: [], error: 'no location' })
     try { if (!(await ensureDb(lat, lon))) throw new Error() } catch (e) { return res.json({ rx: { lat, lon }, list: [], error: 'db unavailable' }) }
+    if (!pi) {
+      // fara PI (post neidentificat): ce emite pe frecventa asta in jurul receptorului, cel mai probabil primul
+      const near = onFrequency(freq).map(c => ({ c, km: haversine(lat, lon, c.la, c.lo) })).filter(x => x.km <= NEAR_KM)
+        .sort((a, b) => scoreOf(b.c, lat, lon) - scoreOf(a.c, lat, lon)).slice(0, 40)
+      res.setHeader('Cache-Control', 'no-store')
+      return res.json({
+        rx: { lat, lon }, near: NEAR_KM, site: null,
+        list: near.map(({ c, km }) => ({ name: c.n, ps: c.ps, pi: c.pi || '', loc: c.l || '', itu: c.i, erp: c.e, pol: c.p || '',
+                                         lat: c.la, lon: c.lo, km: Math.round(km), az: bearing(lat, lon, c.la, c.lo), best: false }))
+      })
+    }
     const ps = Number(state.fmFreq) === freq ? (state.fmPS || '') : ''
     const best = lookup(freq, pi, ps, lat, lon)
     const cands = (index?.get(`${freq / 1000}|${pi}`) || []).slice()

@@ -1182,6 +1182,10 @@ function handleMessage(msg) {
       resetFmRdsUI()
       break
 
+    case 'fmRdsClear':      // RDS starts again on the same frequency (the antenna was changed)
+      resetFmRdsUI()
+      break
+
     case 'fmSignal':
       updateFmSignal(msg.data)
       if (typeof hdQualityOnSignal === 'function') hdQualityOnSignal(msg.data)

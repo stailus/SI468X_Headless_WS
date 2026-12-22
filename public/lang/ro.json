@@ -127,5 +127,8 @@
   "set_lock_on": "Blocat: vizitatorii nu pot schimba recepția",
   "set_lock_off": "Vizitatorii pot controla receptorul",
   "lock_badge": "Blocat de administrator",
-  "lock_refused": "Blocat de administrator. Autentifică-te din Setări ca să controlezi receptorul."
+  "lock_refused": "Blocat de administrator. Autentifică-te din Setări ca să controlezi receptorul.",
+  "fmtx_near": "Pe {f} MHz, pe o rază de {km} km",
+  "fmtx_none": "Niciun emițător pe {f} MHz pe o rază de {km} km",
+  "fmtx_loc": "Loc"
 }

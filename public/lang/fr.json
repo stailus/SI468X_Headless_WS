@@ -127,5 +127,8 @@
   "set_lock_on": "Verrouillé : les visiteurs ne peuvent pas changer la réception",
   "set_lock_off": "Les visiteurs peuvent contrôler le récepteur",
   "lock_badge": "Verrouillé par l'administrateur",
-  "lock_refused": "Verrouillé par l'administrateur. Connectez-vous dans les Paramètres pour contrôler le récepteur."
+  "lock_refused": "Verrouillé par l'administrateur. Connectez-vous dans les Paramètres pour contrôler le récepteur.",
+  "fmtx_near": "Sur {f} MHz dans un rayon de {km} km",
+  "fmtx_none": "Aucun émetteur sur {f} MHz dans un rayon de {km} km",
+  "fmtx_loc": "Lieu"
 }

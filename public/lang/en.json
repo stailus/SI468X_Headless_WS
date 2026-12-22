@@ -127,5 +127,8 @@
   "set_lock_on": "Locked: visitors cannot change the reception",
   "set_lock_off": "Visitors can control the receiver",
   "lock_badge": "Locked by the administrator",
-  "lock_refused": "Locked by the administrator. Log in under Settings to control the receiver."
+  "lock_refused": "Locked by the administrator. Log in under Settings to control the receiver.",
+  "fmtx_near": "On {f} MHz within {km} km",
+  "fmtx_none": "No transmitters on {f} MHz within {km} km",
+  "fmtx_loc": "Location"
 }

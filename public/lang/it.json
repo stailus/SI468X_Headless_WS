@@ -127,5 +127,8 @@
   "set_lock_on": "Bloccato: i visitatori non possono cambiare la ricezione",
   "set_lock_off": "I visitatori possono controllare il ricevitore",
   "lock_badge": "Bloccato dall'amministratore",
-  "lock_refused": "Bloccato dall'amministratore. Accedi dalle Impostazioni per controllare il ricevitore."
+  "lock_refused": "Bloccato dall'amministratore. Accedi dalle Impostazioni per controllare il ricevitore.",
+  "fmtx_near": "Su {f} MHz nel raggio di {km} km",
+  "fmtx_none": "Nessun trasmettitore su {f} MHz nel raggio di {km} km",
+  "fmtx_loc": "Luogo"
 }

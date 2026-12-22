@@ -1206,6 +1206,9 @@ html.rbds .rds-eu-only { display: none; }
 #fmtxInfo .fmtx-tbl { width: 100%; }
 #fmtxInfo .fmtx-tbl th { position: sticky; top: 0; }
 #fmtxInfo .fmtx-tbl td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+/* fara PI: emitatoarele de pe frecventa, 5 coloane in aceeasi latime */
+#fmtxInfo .fmtx-near td { max-width: 104px; }
+#fmPI { cursor: help; }
 /* pop-up emitatoare: font simplu, lizibil (fara Orbitron / mono) */
 
 /* Progres descarcare slideshow: linie subtire sub chip-ul SLS */

@@ -731,9 +731,17 @@ function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, isOperator: operator
         // antenna by mode (setup): the server chooses, not the page
         if ((ant === 0 || ant === 1) && !require('./antenna').byBand(readConfig())) {
           info(`setAntenna: ${ant} from (${ip})`)
+          const other = ant !== state.antenna
           port.write(`Z=${ant}\n`)
           state.antenna = ant
           broadcast({ type: 'antenna', data: ant })
+          // FM: the other antenna can bring another station on the same frequency. RDS starts again,
+          // as after a change of frequency (a moment later, when the switch has been made)
+          if (other && state.mode === 'fm') setTimeout(() => {
+            try { require('./rds').rdsClear() } catch (e) {}
+            broadcastRdsRaw('RESET-------#\n')
+            broadcast({ type: 'fmRdsClear' })
+          }, 150)
           try {   // antena aleasa ramane si dupa restart (oricine o schimba)
             const cfgPath = path.join(__dirname, '../config.json')
             const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))

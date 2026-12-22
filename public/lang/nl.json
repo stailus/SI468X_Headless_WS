@@ -127,5 +127,8 @@
   "set_lock_on": "Vergrendeld: bezoekers kunnen de ontvangst niet wijzigen",
   "set_lock_off": "Bezoekers kunnen de ontvanger bedienen",
   "lock_badge": "Vergrendeld door de beheerder",
-  "lock_refused": "Vergrendeld door de beheerder. Log in via Instellingen om de ontvanger te bedienen."
+  "lock_refused": "Vergrendeld door de beheerder. Log in via Instellingen om de ontvanger te bedienen.",
+  "fmtx_near": "Op {f} MHz binnen {km} km",
+  "fmtx_none": "Geen zenders op {f} MHz binnen {km} km",
+  "fmtx_loc": "Locatie"
 }

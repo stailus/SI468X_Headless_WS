@@ -1,5 +1,7 @@
 // fmtx.js — pop-up cu harta emitatoarelor (baza fmdx) la hover pe PI in modul FM
 // Server: GET /fmtx?freq=<kHz>&pi=<PI> -> { rx:{lat,lon}, list:[{name,ps,loc,itu,erp,lat,lon,km,best}] }
+// Fara PI (post neidentificat): GET /fmtx?freq=<kHz> -> emitatoarele de pe frecventa aceea din jurul
+// receptorului ({ near:<km>, list:[... + pi, az] }), cel mai probabil primul.
 // Leaflet se incarca la prima folosire (unpkg), harta OSM (fallback Esri).
 
 let fmtxLeaflet = null      // Promise
@@ -58,9 +60,16 @@ function fmtxErp(e) {
   return e >= 1 ? `${+e.toFixed(1)} kW` : `${Math.round(e * 1000)} W`
 }
 
+function fmtxT(key, def, vars) {
+  let s = (typeof t === 'function' && t(key) !== key) ? t(key) : def
+  for (const k in vars || {}) s = s.replace('{' + k + '}', vars[k])
+  return s
+}
+
 async function fmtxShow(anchor) {
   const pi = fmtxCurrentPi()
-  if (!pi || typeof currentMode !== 'undefined' && currentMode !== 'fm') return
+  if (typeof currentMode !== 'undefined' && currentMode !== 'fm') return
+  if (!pi && !(typeof fmFreqKHz !== 'undefined' && fmFreqKHz)) return
   const pop = fmtxPopup()
   const info = document.getElementById('fmtxInfo')
   const key = `${fmFreqKHz}|${pi}`
@@ -73,7 +82,7 @@ async function fmtxShow(anchor) {
   let data, L
   try {
     [data, L] = await Promise.all([
-      fetch(`/fmtx?freq=${fmFreqKHz}&pi=${pi}`).then(r => r.json()),
+      fetch(`/fmtx?freq=${fmFreqKHz}${pi ? '&pi=' + pi : ''}`).then(r => r.json()),
       fmtxLoadLeaflet()
     ])
   } catch (e) { info.textContent = 'Map unavailable'; fmtxKey = ''; return }
@@ -115,8 +124,9 @@ async function fmtxShow(anchor) {
   // ceilalti emitatori cu acelasi PI (mai mici, rosu deschis)
   for (const t of list) {
     if (t.best) continue
-    L.marker([t.lat, t.lon], { icon: icon(TX_SVG('#e88'), 'fmtx-other'), opacity: 0.8 })
-      .bindTooltip(`${fmtxEsc(t.loc || t.name)} · ${fmtxErp(t.erp)} · ${t.km} km`).addTo(fmtxLayer)
+    L.marker([t.lat, t.lon], { icon: icon(TX_SVG(pi ? '#e88' : '#e53935'), 'fmtx-other'), opacity: pi ? 0.8 : 0.95 })
+      .bindTooltip(pi ? `${fmtxEsc(t.loc || t.name)} · ${fmtxErp(t.erp)} · ${t.km} km`
+                      : `${fmtxEsc(t.name)} · ${fmtxEsc(t.loc)} · ${fmtxErp(t.erp)} · ${t.km} km`).addTo(fmtxLayer)
     pts.push([t.lat, t.lon])
   }
   const best = list.find(t => t.best)
@@ -140,6 +150,19 @@ async function fmtxShow(anchor) {
   else if (fitPts.length === 1) fmtxMap.setView(fitPts[0], 8)
 
   if (!data.rx) { info.textContent = 'Receiver location not set (Setup)'; return }
+  if (!pi) {
+    // no PI: what is on this frequency around the receiver
+    const mhz = typeof fmMhzText === 'function' ? fmMhzText(fmFreqKHz) : (fmFreqKHz / 1000).toFixed(1)
+    const km = data.near || 200
+    if (data.error === 'db unavailable') { info.textContent = 'fmdx database unavailable'; return }
+    if (!list.length) { info.textContent = fmtxT('fmtx_none', 'No transmitters on {f} MHz within {km} km', { f: mhz, km }); return }
+    info.innerHTML = `<div class="fmtx-site">${fmtxEsc(fmtxT('fmtx_near', 'On {f} MHz within {km} km', { f: mhz, km }))}</div>` +
+      '<div class="fmtx-tbl-wrap"><table class="fmtx-tbl fmtx-near"><tr><th>Station</th><th>' + fmtxEsc(fmtxT('fmtx_loc', 'Location')) + '</th><th>PI</th><th>ERP</th><th>km</th></tr>' +
+      list.map(x => `<tr title="${fmtxEsc(x.name)} · ${fmtxEsc(x.loc)} ${fmtxEsc(x.itu)} · ${x.az}°"><td>${fmtxEsc(x.name)}</td><td>${fmtxEsc(x.loc)} ${fmtxEsc(x.itu)}</td>` +
+        `<td>${fmtxEsc(x.pi)}</td><td>${fmtxErp(x.erp)}</td><td>${x.km}</td></tr>`).join('') + '</table></div>'
+    fmtxPlace(pop, anchor)
+    return
+  }
   if (!list.length) { info.textContent = data.error === 'db unavailable' ? 'fmdx database unavailable' : `PI ${pi} not in fmdx database`; return }
   const b = best || list[0]
   const others = list.length - 1

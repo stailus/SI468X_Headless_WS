@@ -127,5 +127,8 @@
   "set_lock_on": "Gesperrt: Besucher können den Empfang nicht ändern",
   "set_lock_off": "Besucher können den Empfänger steuern",
   "lock_badge": "Vom Administrator gesperrt",
-  "lock_refused": "Vom Administrator gesperrt. Melde dich unter Einstellungen an, um den Empfänger zu steuern."
+  "lock_refused": "Vom Administrator gesperrt. Melde dich unter Einstellungen an, um den Empfänger zu steuern.",
+  "fmtx_near": "Auf {f} MHz im Umkreis von {km} km",
+  "fmtx_none": "Keine Sender auf {f} MHz im Umkreis von {km} km",
+  "fmtx_loc": "Standort"
 }

@@ -127,5 +127,8 @@
   "set_lock_on": "Låst: besøkende kan ikke endre mottaket",
   "set_lock_off": "Besøkende kan styre mottakeren",
   "lock_badge": "Låst av administratoren",
-  "lock_refused": "Låst av administratoren. Logg inn under Innstillinger for å styre mottakeren."
+  "lock_refused": "Låst av administratoren. Logg inn under Innstillinger for å styre mottakeren.",
+  "fmtx_near": "På {f} MHz innenfor {km} km",
+  "fmtx_none": "Ingen sendere på {f} MHz innenfor {km} km",
+  "fmtx_loc": "Sted"
 }

@@ -127,5 +127,8 @@
   "set_lock_on": "",
   "set_lock_off": "",
   "lock_badge": "",
-  "lock_refused": ""
+  "lock_refused": "",
+  "fmtx_near": "",
+  "fmtx_none": "",
+  "fmtx_loc": ""
 }
