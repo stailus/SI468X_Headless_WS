@@ -45,6 +45,36 @@ function drawScanChart(results) {
   scanCtx.stroke()
 }
 
+// The stations of a scan: its peaks at or above minLvl, as { i, r } (point of the scan, level).
+// With steps of 100 kHz or more: every peak, as before. With finer steps on the FM band the receiver's
+// filter draws a station as a flat or two-humped top a few points wide, so the points within 3 dB under a
+// peak are taken as one station, placed at their weighted middle on the 100 kHz raster, and two tops
+// closer than 150 kHz are one station (the higher is kept).
+function fmScanStations(d, minLvl) {
+  const r = d.rssi, n = r.length, out = []
+  const fine = d.step < 100 && d.stop > 74000
+  for (let i = 1; i < n - 1; i++) {
+    if (!(r[i] >= minLvl && r[i] >= r[i - 1] && r[i] > r[i + 1])) continue
+    if (!fine) { out.push({ i, r: r[i] }); continue }
+    let a = i, b = i
+    while (a > 0 && r[a - 1] >= r[i] - 3 && r[a - 1] <= r[i]) a--
+    while (b < n - 1 && r[b + 1] >= r[i] - 3 && r[b + 1] <= r[i]) b++
+    let sw = 0, sx = 0
+    for (let k = a; k <= b; k++) { const w = r[k] - (r[i] - 4); sw += w; sx += w * k }
+    const khz = Math.round((d.start + (sx / sw) * d.step) / 100) * 100
+    out.push({ i: Math.max(0, Math.min(n - 1, Math.round((khz - d.start) / d.step))), r: r[i], khz })
+  }
+  if (!fine) return out
+  out.sort((x, y) => x.khz - y.khz)
+  const merged = []
+  for (const p of out) {
+    const last = merged[merged.length - 1]
+    if (last && p.khz - last.khz < 150) { if (p.r > last.r) merged[merged.length - 1] = p }
+    else merged.push(p)
+  }
+  return merged
+}
+
 function fmBandscan() {
   if (typeof lockBlocks === 'function' && lockBlocks()) return
   setFmBandscanBusy(true)
@@ -93,13 +123,7 @@ function drawFmSpectrum() {
 
   // status: numar de varfuri (statii probabile)
   const st = document.getElementById('fmBandscanStatus')
-  if (st) {
-    let peaks = 0
-    for (let i = 1; i < d.rssi.length - 1; i++) {
-      if (d.rssi[i] >= 22 && d.rssi[i] >= d.rssi[i - 1] && d.rssi[i] > d.rssi[i + 1]) peaks++
-    }
-    st.textContent = t('found_n').replace('{n}', peaks)
-  }
+  if (st) st.textContent = t('found_n').replace('{n}', fmScanStations(d, 22).length)
 
   const css = getComputedStyle(document.documentElement)
   const accent = (css.getPropertyValue('--accent') || '#00d2ff').trim()
@@ -257,12 +281,8 @@ function drawFmSpectrumBars(ctx, d, cssW, cssH, css, accent, muted) {
   }
 
   // frecventa pe cele mai puternice varfuri (max 10, distantate)
-  const peaks = []
   const minLvl = lo + (hi - lo) * 0.3
-  for (let i = 1; i < n - 1; i++) {
-    const r = d.rssi[i]
-    if (r >= minLvl && r >= d.rssi[i - 1] && r > d.rssi[i + 1]) peaks.push({ i, r })
-  }
+  const peaks = fmScanStations(d, minLvl)
   peaks.sort((a, b) => b.r - a.r)
   const chosen = []
   for (const p of peaks) {

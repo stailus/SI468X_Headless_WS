@@ -551,18 +551,22 @@ function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, isOperator: operator
         info(`FM bandscan started from (${ip})`)
         state.fmBandscanning = true
         broadcast({ type: 'fmBandscanStart' })
+        // a scan whose result never comes (receiver unplugged, port closed) must not block the server
+        const scanNo = ++fmBandscanNo
+        setTimeout(() => { if (scanNo === fmBandscanNo) endFmBandscan('no result') }, FM_BANDSCAN_MAX_MS)
         // test (din consola browserului):
         //   wsSend({type:'startFmBandscan', settle:150, attune:1})
         //   wsSend({type:'startFmBandscan', start:87900, stop:107900, step:200})
         const settle = parseInt(msg.settle), attune = msg.attune ? 1 : 0
         const hasSettle = Number.isInteger(settle) && settle >= 0 && settle <= 500
         let start = parseInt(msg.start), stop = parseInt(msg.stop), step = parseInt(msg.step)
-        const hasRange = Number.isInteger(start) && Number.isInteger(stop) && Number.isInteger(step) &&
-                         start >= 76000 && stop <= 108000 && start < stop && step >= 50 && step <= 1000
-        if (!hasRange) { start = 87500; stop = 108000; step = 100 }
+        let hasRange = Number.isInteger(start) && Number.isInteger(stop) && Number.isInteger(step) &&
+                       start >= 76000 && stop <= 108000 && start < stop && step >= 50 && step <= 1000
+        // the FM band in 50 kHz steps (the firmware takes the range and the step): a finer graph, the same stations
+        if (!hasRange) { start = 87500; stop = 108000; step = 50; hasRange = true }
         if (hasSettle || hasRange) {
           const s = hasSettle ? settle : 10
-          info(`FM bandscan test: ${start}-${stop}/${step} settle=${s}ms attune=${attune}`)
+          info(`FM bandscan: ${start}-${stop}/${step} settle=${s}ms attune=${attune}`)
           port.write(`BANDSCAN=${start},${stop},${step},${s},${attune}\n`)
         } else {
           port.write('BANDSCAN=1\n')
@@ -1041,5 +1045,15 @@ function broadcastRdsRaw(text) {
   })
 }
 
-module.exports = { pluginCommand, onBroadcast, resolveServiceId, retryPendingService, onMuxReset, epgBusy: epgGrabActive, initWebSocket, broadcast, setSerialPort, onServicesListReady, onEpgCarouselEnd, listEpgGrabs, resetEpgGrab, spiStatusMsg, findEpgService, maybeStartAutoEpg, maybeRadioDns, stopFmSeek, broadcastRdsRaw, performModeSwitch, restartDab }
+// The band scan ended without a result: the server and the pages are released
+const FM_BANDSCAN_MAX_MS = 180000
+let fmBandscanNo = 0
+function endFmBandscan(reason) {
+  if (!state.fmBandscanning) return
+  state.fmBandscanning = false
+  warn(`FM bandscan ended without a result (${reason})`)
+  broadcast({ type: 'fmBandscanFail' })
+}
+
+module.exports = { endFmBandscan, pluginCommand, onBroadcast, resolveServiceId, retryPendingService, onMuxReset, epgBusy: epgGrabActive, initWebSocket, broadcast, setSerialPort, onServicesListReady, onEpgCarouselEnd, listEpgGrabs, resetEpgGrab, spiStatusMsg, findEpgService, maybeStartAutoEpg, maybeRadioDns, stopFmSeek, broadcastRdsRaw, performModeSwitch, restartDab }
 require('./bws').setBroadcast(broadcast)

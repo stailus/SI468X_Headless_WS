@@ -555,7 +555,10 @@ function initSerial() {
   })
 
   port.on('error', err => error(`Serial error: ${err.message}`))
-  port.on('close', () => warn(`Port Serial ${port.path} closed`))
+  port.on('close', () => {
+    warn(`Port Serial ${port.path} closed`)
+    try { require('./websocket').endFmBandscan('port closed') } catch (e) {}
+  })
   // board that no longer takes commands, port that closed: see boardwatch.js
   const boardWatch = require('./boardwatch').attach(port, { info, warn, baudRate: config.serial.baudRate })
   let fwLogged = false   // the firmware build is logged once after each opening of the port (and when it changes)

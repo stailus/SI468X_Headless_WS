@@ -1232,6 +1232,13 @@ function handleMessage(msg) {
       if (typeof applyFmScanLockUI === 'function') applyFmScanLockUI(true)
       break
 
+    case 'fmBandscanFail':      // the scan ended without a result: the page is released, the old graph stays
+      fmBandscanning = false
+      setFmBandscanBusy(false)
+      if (typeof applyFmScanLockUI === 'function') applyFmScanLockUI(false)
+      drawFmSpectrum()
+      break
+
     case 'hdStations':
       fmHdStations = msg.data || {}
       drawFmSpectrum()

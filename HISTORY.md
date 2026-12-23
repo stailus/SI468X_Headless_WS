@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- FM band scan with the Si468x board in 50 kHz steps (411 points instead of 206): a finer graph, the same stations. The count of stations and the frequencies written on the highest peaks take a flat or two-humped top as one station, on the 100 kHz raster.
 - FM, station not identified (no PI): the pointer on the PI field opens the same map pop-up, with the transmitters of the fmdx list on that frequency within 200 km of the receiver, the most likely first (station, location, PI, power, distance).
 - Tune password (Setup → Tune password): a second password, for people who may control the receiver while it is locked. Logging in with it in the Settings panel of the main page gives an operator session, which passes the control lock and nothing else: it does not open Setup, is not an admin for the plugins and cannot turn the lock off.
 - Control lock: a logged-in admin can lock the receiver from the Settings panel of the main page (Admin box). While it is on, visitors listen and see everything but cannot change the reception (mode, channel, frequency, service, HD program, seek, scan, antenna, EPG download); a padlock shows in the header. It stays on, also over a restart, until an admin turns it off. Plugins: `api.tuner.locked()`.
@@ -15,6 +16,7 @@
 - EPG: the days gone by are no longer listed in the EPG window, and their programme files are deleted from `data/epg` (at start and every hour; yesterday's are kept one more day).
 
 ### Fixed
+- FM band scan: a scan whose result never comes (receiver unplugged, port closed) no longer leaves the server and the pages on 'scanning' until a restart.
 - Control lock: a command refused to a visitor no longer leaves the page showing what it did not do (Scan stuck on "Scanning…", the seek button lit, another frequency shown, an emptied station list). While locked, a visitor's Scan, seek, tuning and DAB scan buttons do nothing but show the notice; for anything else the server sends the full state again after a refusal.
 - FM: changing the antenna clears the RDS data (PI, PS, RadioText, AF…), as a change of frequency does. Before, the data of the station heard on the other antenna stayed on the page.
 - Modern skin, DAB channel list: the list opened some way below the channel box (at the bottom edge of the panel), as if torn off it. It now opens right under the box.
