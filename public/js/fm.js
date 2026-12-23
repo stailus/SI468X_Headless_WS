@@ -204,6 +204,7 @@ function markFmSeek(direction) {
 }
 
 function tuneFmTo(khz, options = {}) {
+  if (typeof lockBlocks === 'function' && lockBlocks()) return
   if (epgGrabbing) return // blocat in timpul EPG grab
   if (typeof fmBandscanning !== 'undefined' && fmBandscanning) return // blocat in timpul FM bandscan
   stopFmSeek()
@@ -252,6 +253,7 @@ function fmStep(delta) {
 }
 
 function fmSeek(direction) {
+  if (typeof lockBlocks === 'function' && lockBlocks()) return
   if (epgGrabbing) return // blocat in timpul EPG grab
   if (typeof fmBandscanning !== 'undefined' && fmBandscanning) return // blocat in timpul FM bandscan
   direction = direction < 0 ? -1 : 1

@@ -46,6 +46,7 @@ function drawScanChart(results) {
 }
 
 function fmBandscan() {
+  if (typeof lockBlocks === 'function' && lockBlocks()) return
   setFmBandscanBusy(true)
   wsSend({ type: 'startFmBandscan' })
 }

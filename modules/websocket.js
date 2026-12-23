@@ -975,9 +975,12 @@ function initWebSocket(server) {
     return fullState
     }
     const fullState = buildFullState()
-    let lastResend = 0
+    let lastResend = 0, resendTimer = null
     ws.resendFullState = () => {
-      if (Date.now() - lastResend < 1000 || ws.readyState !== ws.OPEN) return
+      if (ws.readyState !== ws.OPEN) return
+      // at most one a second; a refusal that falls inside that second is answered at its end, not dropped
+      const wait = 1000 - (Date.now() - lastResend)
+      if (wait > 0) { if (!resendTimer) resendTimer = setTimeout(() => { resendTimer = null; ws.resendFullState() }, wait); return }
       lastResend = Date.now()
       try { ws.send(JSON.stringify(buildFullState())) } catch (e) {}
     }

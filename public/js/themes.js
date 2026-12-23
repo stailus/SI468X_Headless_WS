@@ -367,6 +367,21 @@ async function adminTellServer(admin) {
   if (admin) { try { token = (await (await fetch('/setup/ws-token', { cache: 'no-store' })).json()).token || null } catch (e) {} }
   wsSend({ type: 'auth', token })
 }
+// True, with the notice shown, when the receiver is locked and this page may not control it: the
+// buttons then do nothing at all, instead of starting and being taken back when the server refuses.
+// (Until the page knows who it is, it lets the server decide.)
+function lockBlocks() {
+  if (!(window.controlLocked && window.roleKnown && !window.isAdmin && !window.isOperator)) return false
+  setControlLock(true, 'page')
+  return true
+}
+// who this page is, asked once at load (the Access box asks again when it is opened or used)
+;(async () => {
+  try {
+    const w = await (await fetch('/setup/whoami', { cache: 'no-store' })).json()
+    if (!window.roleKnown) { window.isAdmin = !!w.admin; window.isOperator = !w.admin && !!w.operator; window.roleKnown = true }
+  } catch (e) {}
+})()
 let _lockToastAt = 0
 function setControlLock(on, refused) {
   window.controlLocked = !!on
@@ -398,6 +413,7 @@ function adminChanged(role) {
   role = role === true ? 'admin' : (role || null)
   window.isAdmin = role === 'admin'
   window.isOperator = role === 'operator'
+  window.roleKnown = true
   adminTellServer(!!role)
   document.dispatchEvent(new CustomEvent('admin:change', { detail: { admin: role === 'admin' } }))
 }
@@ -420,6 +436,8 @@ async function buildAdminBox(box, tt) {
   let admin = false, operator = false
   try { const w = await (await fetch('/setup/whoami', { cache: 'no-store' })).json(); admin = !!w.admin; operator = !admin && !!w.operator } catch (e) {}
   window.isOperator = operator
+  window.isAdmin = admin
+  window.roleKnown = true
   box.innerHTML = ''
   const title = document.createElement('span')
   title.className = 'sp-admin-title'

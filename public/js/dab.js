@@ -320,6 +320,7 @@ function toggleScan() {
     document.getElementById('scanStatus').textContent = t('stopped')
     document.getElementById('scanStatus').className = 'scan-status'
   } else {
+    if (typeof lockBlocks === 'function' && lockBlocks()) return
     scanResults = []
     const sc = document.getElementById('scanChannels')
     if (sc) sc.innerHTML = ''
