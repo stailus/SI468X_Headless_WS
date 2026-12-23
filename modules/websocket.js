@@ -467,7 +467,10 @@ function makeDataHandler({ ws, ip, isAdmin: adminAtConnect, isOperator: operator
     // (a changed or removed tune password ends the right of the connections that had it)
     const isOperatorNow = () => operatorFlag && operatorEpoch === require('./operator').currentEpoch()
     const lock = require('./lock')
-    const lockRefused = type => { ws.send(JSON.stringify({ type: 'controlLock', data: true, refused: type })) }
+    const lockRefused = type => {
+      ws.send(JSON.stringify({ type: 'controlLock', data: true, refused: type }))
+      if (typeof ws.resendFullState === 'function') ws.resendFullState()   // what the page changed on its own goes back
+    }
     return raw => {
       touchClient(clientId)
       let msg
@@ -889,6 +892,9 @@ function initWebSocket(server) {
 
     broadcast({ type: 'connectionCount', count: connectionCount })
 
+    // Starea completa: la conectare si, din nou, dupa o comanda refuzata de blocare (pagina si aplicatiile
+    // isi schimba afisajul inainte de raspuns; asa revin la ce face de fapt receptorul)
+    const buildFullState = () => {
     // fara SLS inca: logo-ul SPI al serviciului curent (sau imaginea implicita)
     const noSls = state.slideshow ? null : require('./serial').serviceImageMsg(state.mode === 'dab' ? state.service : null)
     const cfg = readConfig()   // fallback {} daca lipseste config.json (nu mai crapa)
@@ -966,6 +972,15 @@ function initWebSocket(server) {
       hdAlert:          state.hdAlert          || null,
       hdPty:            state.hdPty            || null,
 	  }
+    return fullState
+    }
+    const fullState = buildFullState()
+    let lastResend = 0
+    ws.resendFullState = () => {
+      if (Date.now() - lastResend < 1000 || ws.readyState !== ws.OPEN) return
+      lastResend = Date.now()
+      try { ws.send(JSON.stringify(buildFullState())) } catch (e) {}
+    }
 
 /*
     if (!state.service  && state.mode !== 'fm') {

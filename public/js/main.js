@@ -1148,6 +1148,14 @@ function handleMessage(msg) {
 
     case 'controlLock':
       if (typeof setControlLock === 'function') setControlLock(!!msg.data, msg.refused)
+      // a refused command: what the page showed before the answer is taken back (the full state follows)
+      if (msg.refused === 'startFmBandscan' && !fmBandscanning) {
+        setFmBandscanBusy(false)
+        if (typeof applyFmScanLockUI === 'function') applyFmScanLockUI(false)
+        const st = document.getElementById('fmBandscanStatus'); if (st) st.textContent = ''   // "Scanning band…" goes; the graph, if any, puts its count back
+        drawFmSpectrum()
+      }
+      if (msg.refused === 'startFmSeek' && typeof stopFmSeek === 'function') stopFmSeek({ remote: false })
       break
 
     case 'scanBusy':
